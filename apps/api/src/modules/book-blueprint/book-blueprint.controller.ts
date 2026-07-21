@@ -44,7 +44,7 @@ export class BookBlueprintController {
   constructor(private readonly service: BookBlueprintService) {}
 
   @Post('generate')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Generate a book blueprint' })
   @ApiBody({ type: GenerateBookBlueprintDto })
   @ApiResponse({ status: HttpStatus.CREATED, type: BookBlueprintResponseDto })
@@ -93,7 +93,7 @@ export class BookBlueprintController {
   }
 
   @Patch(':id')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Update a book blueprint' })
   @ApiParam({ name: 'id' })
   @ApiBody({ type: UpdateBookBlueprintDto })

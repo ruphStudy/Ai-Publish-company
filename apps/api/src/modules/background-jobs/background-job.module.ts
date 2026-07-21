@@ -29,6 +29,6 @@ import { JobExecution, JobExecutionSchema, JobIdempotencyRecord, JobIdempotencyR
   ],
   controllers: [BackgroundJobController],
   providers: [JobRegistry, JobExecutionRepository, JobScheduleRepository, JobIdempotencyRepository, JobMapper, JobPolicyService, JobDispatcher, JobCheckpointService, JobCancellationService, JobScheduler, JobQueryService, BackgroundJobService, BackgroundJobWorker, NoopCompatibilityJobHandler, NotificationDispatchJobHandler, JobRetentionCleanupHandler],
-  exports: [JobRegistry, JobDispatcher, JobScheduler, JobQueryService, BackgroundJobService],
+  exports: [JobRegistry, JobDispatcher, JobScheduler, JobQueryService, BackgroundJobService, JobExecutionRepository],
 })
 export class BackgroundJobModule {}

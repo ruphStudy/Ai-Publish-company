@@ -1,4 +1,5 @@
 import { IsArray, IsBoolean, IsEnum, IsNumber, IsObject, IsOptional, IsString, IsUrl, Max, Min } from 'class-validator';
+import { Type } from 'class-transformer';
 import { NotificationCategory, NotificationChannel, NotificationSeverity, NotificationStatus } from '../entities/notification.entity';
 
 export class NotificationQueryDto {
@@ -6,8 +7,8 @@ export class NotificationQueryDto {
   @IsOptional() @IsEnum(NotificationSeverity) severity?: NotificationSeverity;
   @IsOptional() @IsEnum(NotificationStatus) status?: NotificationStatus;
   @IsOptional() @IsString() workspaceId?: string;
-  @IsOptional() @IsNumber() @Min(1) page?: number;
-  @IsOptional() @IsNumber() @Min(1) @Max(100) limit?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(1) page?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(1) @Max(100) limit?: number;
 }
 
 export class EmitNotificationEventDto {
@@ -52,6 +53,6 @@ export class DeliveryQueryDto {
   @IsOptional() @IsString() notificationId?: string;
   @IsOptional() @IsString() workspaceId?: string;
   @IsOptional() @IsEnum(NotificationChannel) channel?: NotificationChannel;
-  @IsOptional() @IsNumber() @Min(1) page?: number;
-  @IsOptional() @IsNumber() @Min(1) @Max(100) limit?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(1) page?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(1) @Max(100) limit?: number;
 }

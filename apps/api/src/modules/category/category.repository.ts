@@ -3,7 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { FilterQuery, Model} from 'mongoose';
 import { Types } from 'mongoose';
 
-import { Category } from './entities/category.entity';
+import { Category, CategoryStatus } from './entities/category.entity';
 import { CreateCategoryDto, UpdateCategoryDto, CategoryQueryDto } from './dto';
 
 export interface PaginatedResult<T> {
@@ -45,6 +45,10 @@ export class CategoryRepository {
     const {
       search,
       status,
+      parentId,
+      level,
+      market,
+      language,
       sortBy = 'displayOrder',
       sortOrder = 'asc',
       page = 1,
@@ -59,6 +63,24 @@ export class CategoryRepository {
 
     if (status !== undefined) {
       filter.status = status;
+    }
+
+    if (parentId === 'root') {
+      filter.parentId = null;
+    } else if (parentId && Types.ObjectId.isValid(parentId)) {
+      filter.parentId = new Types.ObjectId(parentId);
+    }
+
+    if (level !== undefined) {
+      filter.level = level;
+    }
+
+    if (market) {
+      filter.market = market;
+    }
+
+    if (language) {
+      filter.language = language;
     }
 
     const sort: Record<string, 1 | -1> = { [sortBy]: sortOrder === 'asc' ? 1 : -1 };
@@ -89,6 +111,84 @@ export class CategoryRepository {
         hasPrevPage: page > 1,
       },
     };
+  }
+
+  async findActiveHierarchy(market?: string, language?: string): Promise<Category[]> {
+    const filter: FilterQuery<Category> = { status: CategoryStatus.ACTIVE };
+    if (market) filter.market = market;
+    if (language) filter.language = language;
+
+    return this.categoryModel
+      .find(filter)
+      .sort({ level: 1, rank: 1, opportunityScore: -1, displayOrder: 1, name: 1 })
+      .select(PROJECTION)
+      .lean()
+      .exec() as unknown as Category[];
+  }
+
+  async findSystemCategories(): Promise<Category[]> {
+    return this.categoryModel
+      .find({ source: { $in: ['ai-discovery', 'development-discovery'] } })
+      .sort({ level: 1, rank: 1, opportunityScore: -1 })
+      .lean()
+      .exec() as unknown as Category[];
+  }
+
+  async upsertDiscoveryCategory(
+    data: Partial<Category> & { name: string; slug: string; displayOrder: number },
+  ): Promise<Category> {
+    const {
+      firstDiscoveredAt,
+      createdBy,
+      ...updateData
+    } = data;
+    const discoveredAt = new Date();
+
+    return this.categoryModel
+      .findOneAndUpdate(
+        { slug: data.slug },
+        {
+          $set: {
+            ...updateData,
+            status: updateData.status ?? CategoryStatus.ACTIVE,
+            isDeleted: false,
+            lastDiscoveredAt: discoveredAt,
+            lastVerifiedAt: updateData.lastVerifiedAt ?? discoveredAt,
+            absenceCount: 0,
+          },
+          $setOnInsert: {
+            firstDiscoveredAt: firstDiscoveredAt ?? discoveredAt,
+            createdBy,
+          },
+        },
+        { upsert: true, new: true },
+      )
+      .lean()
+      .exec() as unknown as Category;
+  }
+
+  async markAbsentDiscoveryCategories(seenSlugs: string[], inactiveAfterAbsences: number): Promise<number> {
+    const result = await this.categoryModel
+      .updateMany(
+        { source: { $in: ['ai-discovery', 'development-discovery'] }, slug: { $nin: seenSlugs } },
+        [
+          {
+            $set: {
+              absenceCount: { $add: [{ $ifNull: ['$absenceCount', 0] }, 1] },
+              status: {
+                $cond: [
+                  { $gte: [{ $add: [{ $ifNull: ['$absenceCount', 0] }, 1] }, inactiveAfterAbsences] },
+                  CategoryStatus.INACTIVE,
+                  '$status',
+                ],
+              },
+            },
+          },
+        ],
+      )
+      .exec();
+
+    return result.modifiedCount;
   }
 
   async findById(id: string): Promise<Category | null> {

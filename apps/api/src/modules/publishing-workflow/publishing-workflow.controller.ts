@@ -11,13 +11,13 @@ import { PublishingWorkflowService } from './publishing-workflow.service';
 @ApiTags('Publishing Workflow') @ApiBearerAuth() @Controller('publishing-workflows') @UseGuards(JwtAuthGuard, RolesGuard)
 export class PublishingWorkflowController {
   constructor(private readonly service: PublishingWorkflowService) {}
-  @Post() @Roles(UserRole.ADMIN, UserRole.EDITOR) create(@Body() dto: CreatePublishingWorkflowDto, @CurrentUser('id') userId: string) { return this.service.create(dto, dto.requestedBy ?? userId); }
-  @Post(':id/validate') @Roles(UserRole.ADMIN, UserRole.EDITOR) validate(@Param('id') id: string) { return this.service.validate(id); }
-  @Post(':id/queue') @Roles(UserRole.ADMIN, UserRole.EDITOR) queue(@Param('id') id: string) { return this.service.queue(id); }
-  @Post(':id/start') @Roles(UserRole.ADMIN, UserRole.EDITOR) start(@Param('id') id: string) { return this.service.start(id); }
-  @Post(':id/retry') @Roles(UserRole.ADMIN, UserRole.EDITOR) retry(@Param('id') id: string) { return this.service.retry(id); }
-  @Post(':id/cancel') @Roles(UserRole.ADMIN, UserRole.EDITOR) cancel(@Param('id') id: string, @Body() dto: PublishingActionDto, @CurrentUser('id') userId: string) { return this.service.cancel(id, dto, userId); }
-  @Post(':id/resume') @Roles(UserRole.ADMIN, UserRole.EDITOR) resume(@Param('id') id: string, @CurrentUser('id') userId: string) { return this.service.resume(id, userId); }
+  @Post() @Roles(UserRole.ADMIN, UserRole.AUTHOR) create(@Body() dto: CreatePublishingWorkflowDto, @CurrentUser('id') userId: string) { return this.service.create(dto, dto.requestedBy ?? userId); }
+  @Post(':id/validate') @Roles(UserRole.ADMIN, UserRole.AUTHOR) validate(@Param('id') id: string) { return this.service.validate(id); }
+  @Post(':id/queue') @Roles(UserRole.ADMIN, UserRole.AUTHOR) queue(@Param('id') id: string) { return this.service.queue(id); }
+  @Post(':id/start') @Roles(UserRole.ADMIN, UserRole.AUTHOR) start(@Param('id') id: string) { return this.service.start(id); }
+  @Post(':id/retry') @Roles(UserRole.ADMIN, UserRole.AUTHOR) retry(@Param('id') id: string) { return this.service.retry(id); }
+  @Post(':id/cancel') @Roles(UserRole.ADMIN, UserRole.AUTHOR) cancel(@Param('id') id: string, @Body() dto: PublishingActionDto, @CurrentUser('id') userId: string) { return this.service.cancel(id, dto, userId); }
+  @Post(':id/resume') @Roles(UserRole.ADMIN, UserRole.AUTHOR) resume(@Param('id') id: string, @CurrentUser('id') userId: string) { return this.service.resume(id, userId); }
   @Get() search(@Query() query: PublishingWorkflowQueryDto) { return this.service.search(query); }
   @Get('project/:projectId') project(@Param('projectId') id: string) { return this.service.findByProjectId(id); }
   @Get('project/:projectId/latest') latest(@Param('projectId') id: string, @Query('manuscriptVersion') version?: string) { return this.service.latest(id, version); }
@@ -25,6 +25,6 @@ export class PublishingWorkflowController {
   @Get(':id/steps') steps(@Param('id') id: string) { return this.service.listSteps(id); }
   @Get(':id/events') events(@Param('id') id: string) { return this.service.listEvents(id); }
   @Get(':id') one(@Param('id') id: string) { return this.service.findById(id); }
-  @Delete(':id') @Roles(UserRole.ADMIN, UserRole.EDITOR) async remove(@Param('id') id: string, @CurrentUser('id') userId: string) { await this.service.softDelete(id, userId); return { success: true }; }
+  @Delete(':id') @Roles(UserRole.ADMIN, UserRole.AUTHOR) async remove(@Param('id') id: string, @CurrentUser('id') userId: string) { await this.service.softDelete(id, userId); return { success: true }; }
   @Post(':id/restore') @Roles(UserRole.ADMIN) restore(@Param('id') id: string) { return this.service.restore(id); }
 }

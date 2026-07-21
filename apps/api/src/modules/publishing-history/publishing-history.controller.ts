@@ -21,5 +21,5 @@ export class PublishingHistoryController {
   @Get('audit/search') @Roles(UserRole.ADMIN) audit(@Query() query: PublishingAuditQueryDto) { return this.service.searchAudit(query); }
   @Get('events') events() { return this.service.listEvents(); }
   @Get('audit') @Roles(UserRole.ADMIN) auditList(@Query() query: PublishingAuditQueryDto) { return this.service.listAuditRecords(query); }
-  @Post() @Roles(UserRole.ADMIN, UserRole.EDITOR) record(@Body() dto: CreatePublishingHistoryDto, @CurrentUser('id') userId: string) { return this.service.record(dto, userId); }
+  @Post() @Roles(UserRole.ADMIN, UserRole.AUTHOR) record(@Body() dto: CreatePublishingHistoryDto, @CurrentUser('id') userId: string) { return this.service.record(dto, userId); }
 }

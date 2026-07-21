@@ -32,7 +32,7 @@ export class ChapterGeneratorController {
   ) {}
 
   @Post('generate')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Generate a chapter blueprint' })
   generate(
     @Body() dto: GenerateChapterDto,
@@ -81,7 +81,7 @@ export class ChapterGeneratorController {
   }
 
   @Patch(':id')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Update chapter blueprint' })
   update(
     @Param('id') id: string,
@@ -95,7 +95,7 @@ export class ChapterGeneratorController {
   }
 
   @Delete(':id')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Soft delete chapter blueprint' })
   async remove(
     @Param('id') id: string,

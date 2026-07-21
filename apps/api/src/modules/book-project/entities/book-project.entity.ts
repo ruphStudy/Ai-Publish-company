@@ -4,6 +4,7 @@ import { Document, Schema as MongooseSchema, Types } from 'mongoose';
 
 export enum BookProjectStatus {
   DRAFT = 'DRAFT',
+  GENERATING = 'GENERATING',
   RESEARCHING = 'RESEARCHING',
   OUTLINE_READY = 'OUTLINE_READY',
   WRITING = 'WRITING',
@@ -11,12 +12,21 @@ export enum BookProjectStatus {
   READY_FOR_PUBLISHING = 'READY_FOR_PUBLISHING',
   PUBLISHED = 'PUBLISHED',
   ARCHIVED = 'ARCHIVED',
+  REVIEW_READY = 'REVIEW_READY',
+  GENERATION_FAILED = 'GENERATION_FAILED',
 }
 
 export enum BookProjectStage {
   PROJECT_CREATED = 'PROJECT_CREATED',
   RESEARCH = 'RESEARCH',
+  KNOWLEDGE = 'KNOWLEDGE',
+  BLUEPRINT = 'BLUEPRINT',
   OUTLINE = 'OUTLINE',
+  CHAPTER_PLANNING = 'CHAPTER_PLANNING',
+  WRITING = 'WRITING',
+  QUALITY_REVIEW = 'QUALITY_REVIEW',
+  PRODUCTION_READY = 'PRODUCTION_READY',
+  FINALIZING = 'FINALIZING',
   CHAPTER_GENERATION = 'CHAPTER_GENERATION',
   EDITING = 'EDITING',
   HUMANIZATION = 'HUMANIZATION',
@@ -115,6 +125,12 @@ export class BookProject extends Document {
 
   @Prop({ type: MongooseSchema.Types.Mixed, default: {} })
   metadata: Record<string, unknown>;
+
+  @Prop({ type: Number, default: null, min: 1 })
+  activeManuscriptVersion: number | null;
+
+  @Prop({ type: Date, default: null })
+  reviewReadyAt: Date | null;
 
   @Prop({ type: Number, required: true, default: 1, min: 1 })
   version: number;

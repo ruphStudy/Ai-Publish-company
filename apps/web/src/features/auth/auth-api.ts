@@ -20,6 +20,16 @@ export async function login(payload: { email: string; password: string }) {
   return data;
 }
 
+export async function register(payload: { fullName: string; email: string; password: string; confirmPassword: string; acceptTerms: boolean }) {
+  const { data } = await api.post<AuthResponse>('/auth/register', payload);
+  return data;
+}
+
+export async function registrationStatus() {
+  const { data } = await api.get<{ enabled: boolean }>('/auth/registration/status');
+  return data;
+}
+
 export async function me() {
   const { data } = await api.get<AuthUser>('/auth/me');
   return data;

@@ -15,7 +15,7 @@ export class AuthResponseDto {
       email: 'john.doe@company.com',
       firstName: 'John',
       lastName: 'Doe',
-      roles: ['viewer'],
+      roles: ['author'],
       permissions: ['analytics:read'],
     },
   })

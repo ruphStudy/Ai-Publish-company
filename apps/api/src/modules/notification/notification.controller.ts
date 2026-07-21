@@ -44,7 +44,7 @@ export class NotificationController {
   }
 
   @Post('emit')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   emit(@Body() dto: EmitNotificationEventDto, @CurrentUser('id') userId: string) {
     return this.notifications.emit(dto, userId);
   }
@@ -55,19 +55,19 @@ export class NotificationController {
   }
 
   @Get('deliveries')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   deliveries(@Query() query: DeliveryQueryDto) {
     return this.queries.deliveryHistory(query);
   }
 
   @Patch('deliveries/:id/retry')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   retryDelivery(@Param('id') id: string) {
     return this.notifications.retryDelivery(id);
   }
 
   @Get('webhooks')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   webhookEndpoints(@Query('workspaceId') workspaceId: string, @Query('page') page?: number, @Query('limit') limit?: number) {
     return this.notifications.webhookEndpoints(workspaceId, page, limit);
   }
@@ -88,13 +88,13 @@ export class NotificationController {
   }
 
   @Get('subscriptions')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   subscriptions(@Query('workspaceId') workspaceId?: string, @Query('eventKey') eventKey?: string, @Query('page') page?: number, @Query('limit') limit?: number) {
     return this.notifications.subscriptions({ workspaceId, eventKey, page, limit });
   }
 
   @Post('subscriptions')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   createSubscription(@Body() dto: CreateNotificationSubscriptionDto, @CurrentUser('id') userId: string) {
     return this.subscriptionsRepository.create({
       eventKey: dto.eventKey,

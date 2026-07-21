@@ -7,13 +7,14 @@ import { Footer } from './footer';
 import { Toaster } from '@/components/ui/toaster';
 import { fetchNotifications, markAllNotificationsRead, markNotificationRead, notificationQueryKeys } from '@/features/notifications/notifications-api';
 import { useAuth } from '@/features/auth/auth-provider';
+import { isAdminUser } from '@/features/auth/role-routing';
 
 export function DashboardLayout() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const auth = useAuth();
-  const notificationsQuery = useQuery({ queryKey: notificationQueryKeys.list, queryFn: fetchNotifications, refetchInterval: 60000 });
+  const notificationsQuery = useQuery({ queryKey: notificationQueryKeys.list, queryFn: fetchNotifications, refetchInterval: 60000, retry: false });
   const invalidateNotifications = () => queryClient.invalidateQueries({ queryKey: ['notifications'] });
   const markRead = useMutation({ mutationFn: markNotificationRead, onSuccess: invalidateNotifications });
   const markAllRead = useMutation({ mutationFn: markAllNotificationsRead, onSuccess: invalidateNotifications });
@@ -48,7 +49,7 @@ export function DashboardLayout() {
             if (notification?.path) navigate(notification.path);
           }}
           onAllNotificationsRead={() => markAllRead.mutate()}
-          onSettingsClick={() => navigate('/settings')}
+          onSettingsClick={() => navigate(isAdminUser(auth.user) ? '/settings' : '/profile')}
           onSignOut={async () => {
             await auth.logout();
             navigate('/auth/login', { replace: true });

@@ -7,10 +7,12 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { User, UserSchema } from './entities/user.entity';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
+import { UserAdminController } from './user-admin.controller';
 import { JwtAuthStrategy } from './strategies/jwt-auth.strategy';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { RolesGuard } from './guards/roles.guard';
 import { AuditModule } from '../audit/audit.module';
+import { SettingsModule } from '../settings/settings.module';
 
 @Module({
   imports: [
@@ -26,8 +28,9 @@ import { AuditModule } from '../audit/audit.module';
       }),
     }),
     AuditModule,
+    SettingsModule,
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, UserAdminController],
   providers: [AuthService, JwtAuthStrategy, JwtAuthGuard, RolesGuard],
   exports: [AuthService, JwtAuthGuard, RolesGuard],
 })

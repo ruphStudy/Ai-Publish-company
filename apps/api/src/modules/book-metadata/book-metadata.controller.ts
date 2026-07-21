@@ -31,7 +31,7 @@ export class BookMetadataController {
   constructor(private readonly bookMetadataService: BookMetadataService) {}
 
   @Post('generate')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Generate publishing metadata' })
   generate(
     @Body() dto: GenerateBookMetadataDto,
@@ -68,7 +68,7 @@ export class BookMetadataController {
   }
 
   @Patch(':id')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Update metadata' })
   update(
     @Param('id') id: string,
@@ -82,7 +82,7 @@ export class BookMetadataController {
   }
 
   @Post(':id/regenerate')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Regenerate publishing metadata' })
   regenerate(
     @Param('id') id: string,
@@ -96,7 +96,7 @@ export class BookMetadataController {
   }
 
   @Delete(':id')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Soft delete metadata' })
   async remove(
     @Param('id') id: string,

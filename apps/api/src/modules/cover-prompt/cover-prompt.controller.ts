@@ -31,7 +31,7 @@ export class CoverPromptController {
   constructor(private readonly coverPromptService: CoverPromptService) {}
 
   @Post('generate')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Generate AI-ready cover prompts' })
   generate(
     @Body() dto: GenerateCoverPromptDto,
@@ -68,7 +68,7 @@ export class CoverPromptController {
   }
 
   @Patch(':id')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Update cover prompt' })
   update(
     @Param('id') id: string,
@@ -82,7 +82,7 @@ export class CoverPromptController {
   }
 
   @Post(':id/regenerate')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Regenerate cover prompts' })
   regenerate(
     @Param('id') id: string,
@@ -96,7 +96,7 @@ export class CoverPromptController {
   }
 
   @Delete(':id')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Soft delete cover prompt' })
   async remove(
     @Param('id') id: string,

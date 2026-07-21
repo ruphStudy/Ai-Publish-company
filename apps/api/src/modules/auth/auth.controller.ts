@@ -89,4 +89,11 @@ export class AuthController {
       permissions: permissionsForRoles(user.roles),
     };
   }
+
+  @Get('registration/status')
+  @ApiOperation({ summary: 'Get public registration availability' })
+  async registrationStatus() {
+    return this.authService.registrationStatus();
+  }
+
 }

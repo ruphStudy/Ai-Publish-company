@@ -24,7 +24,7 @@ export class ExportController {
   constructor(private readonly exportService: ExportService) {}
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Create publication-ready export files' })
   create(
     @Body() dto: CreateExportDto,

@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, BookOpen, Sparkles, TrendingUp, Zap } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, BookOpen, Clock, Send, Sparkles, TrendingUp, Zap } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -9,8 +9,16 @@ import { dashboardQueryKeys, fetchDashboardSummary } from '@/features/dashboard/
 import { launchQuickActions } from '@/app/routes';
 import { useDashboardPermissions } from '@/features/analytics-dashboard/hooks/use-dashboard-permissions';
 import { hasPermissions } from '@/features/analytics-dashboard/lib/permissions';
+import { useAuth } from '@/features/auth/auth-provider';
+import { isAuthorUser } from '@/features/auth/role-routing';
+import { fetchProjects, projectQueryKeys, type BookProject } from '@/features/projects/project-api';
 
 export function DashboardPage() {
+  const auth = useAuth();
+  if (isAuthorUser(auth.user) && !auth.user?.roles?.includes('admin')) {
+    return <AuthorDashboardPage />;
+  }
+
   const permissions = useDashboardPermissions();
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: dashboardQueryKeys.summary, queryFn: fetchDashboardSummary });
   const actions = launchQuickActions.filter((action) => hasPermissions(action.permission ? [action.permission] : undefined, permissions));
@@ -53,4 +61,97 @@ export function DashboardPage() {
       </Card>
     </div>
   );
+}
+
+function AuthorDashboardPage() {
+  const auth = useAuth();
+  const name = `${auth.user?.firstName ?? ''} ${auth.user?.lastName ?? ''}`.trim() || auth.user?.email || 'Author';
+  const params = { page: 1, limit: 100, sortBy: 'updatedAt' as const, sortOrder: 'desc' as const };
+  const projects = useQuery({ queryKey: projectQueryKeys.list(params), queryFn: () => fetchProjects(params) });
+  const books = projects.data?.data ?? [];
+  const recentBooks = books.slice(0, 6);
+  const summary = createAuthorSummary(books, projects.data?.meta.total ?? books.length);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">Welcome, {name}</h1>
+          <p className="text-muted-foreground">Create, manage and publish your AI-generated books.</p>
+        </div>
+        <Button asChild>
+          <Link to="/generate-book"><Sparkles className="mr-2 h-4 w-4" />Generate New Book</Link>
+        </Button>
+      </div>
+
+      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+        {summary.map((item) => (
+          <Card key={item.title}>
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">{item.title}</CardTitle>
+              <item.icon className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent><div className="text-2xl font-bold">{item.value.toLocaleString()}</div><p className="text-xs text-muted-foreground">{item.helper}</p></CardContent>
+          </Card>
+        ))}
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-7">
+        <Card className="lg:col-span-4">
+          <CardHeader><CardTitle>Recent Books</CardTitle><CardDescription>Your latest books and publishing projects.</CardDescription></CardHeader>
+          <CardContent>
+            {projects.isLoading ? <Skeleton className="h-32" /> : null}
+            {projects.isError ? <p className="py-8 text-center text-sm text-destructive">Unable to load your books.</p> : null}
+            {!projects.isLoading && !projects.isError && !recentBooks.length ? (
+              <div className="py-10 text-center">
+                <p className="text-sm text-muted-foreground">You have not created any books yet.</p>
+                <Button asChild className="mt-4"><Link to="/generate-book">Generate Your First Book</Link></Button>
+              </div>
+            ) : null}
+            <div className="space-y-4">
+              {recentBooks.map((book) => (
+                <div key={book.id} className="flex items-center justify-between gap-4 rounded-lg border p-4">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium">{book.title}</p>
+                    <p className="text-sm text-muted-foreground">{book.currentStage} • Updated {new Date(book.updatedAt).toLocaleDateString()}</p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge>{book.status}</Badge>
+                    <Button asChild size="sm" variant="outline"><Link to={`/generation/${book.id}`}>Continue<ArrowRight className="ml-2 h-4 w-4" /></Link></Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="lg:col-span-3">
+          <CardHeader><CardTitle>Publishing Summary</CardTitle><CardDescription>Your publishing activity only.</CardDescription></CardHeader>
+          <CardContent>
+            {!books.length ? (
+              <p className="py-8 text-center text-sm text-muted-foreground">Publishing information will appear after you create and prepare a book.</p>
+            ) : (
+              <div className="space-y-3">
+                <div className="rounded-lg border p-4"><div className="text-sm font-medium">Published books</div><div className="mt-1 text-2xl font-bold">{books.filter((book) => book.status === 'PUBLISHED').length}</div></div>
+                <div className="rounded-lg border p-4"><div className="text-sm font-medium">Ready for publishing</div><div className="mt-1 text-2xl font-bold">{books.filter((book) => book.status === 'READY_FOR_PUBLISHING').length}</div></div>
+                <p className="text-xs text-muted-foreground">Global publishing queues and system jobs are available only to administrators.</p>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function createAuthorSummary(books: BookProject[], total: number) {
+  const drafts = books.filter((book) => book.status === 'DRAFT').length;
+  const published = books.filter((book) => book.status === 'PUBLISHED').length;
+  const inProgress = books.filter((book) => !['DRAFT', 'PUBLISHED', 'ARCHIVED'].includes(book.status)).length;
+  return [
+    { title: 'Total Books', value: total, helper: 'Books you own', icon: BookOpen },
+    { title: 'Drafts', value: drafts, helper: 'Started but not published', icon: Clock },
+    { title: 'Published', value: published, helper: 'Live or completed books', icon: Send },
+    { title: 'In Progress', value: inProgress, helper: 'Currently moving through production', icon: TrendingUp },
+  ];
 }

@@ -7,9 +7,11 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
-import { appRoutes } from '@/app/routes';
+import { appRoutes, authorRoutes } from '@/app/routes';
 import { useDashboardPermissions } from '@/features/analytics-dashboard/hooks/use-dashboard-permissions';
 import { hasPermissions } from '@/features/analytics-dashboard/lib/permissions';
+import { useAuth } from '@/features/auth/auth-provider';
+import { isAuthorUser } from '@/features/auth/role-routing';
 
 interface SidebarProps {
   collapsed: boolean;
@@ -19,7 +21,10 @@ interface SidebarProps {
 export function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const location = useLocation();
   const permissions = useDashboardPermissions();
-  const navItems = appRoutes.filter((item) => item.launchVisible && hasPermissions(item.permissions, permissions));
+  const auth = useAuth();
+  const authorOnly = isAuthorUser(auth.user) && !auth.user?.roles?.includes('admin');
+  const routeRegistry = authorOnly ? authorRoutes : appRoutes;
+  const navItems = routeRegistry.filter((item) => item.launchVisible && hasPermissions(item.permissions, permissions));
 
   return (
     <div
@@ -89,7 +94,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
 
       <Separator className="bg-slate-800" />
 
-      <div className="p-4">
+      {!authorOnly ? <div className="p-4">
         {!collapsed ? (
           <div className="rounded-lg bg-gradient-to-br from-primary/20 to-secondary/20 p-4 backdrop-blur">
             <div className="flex items-center gap-2">
@@ -106,7 +111,7 @@ export function Sidebar({ collapsed, onToggle }: SidebarProps) {
             </div>
           </div>
         )}
-      </div>
+      </div> : null}
     </div>
   );
 }

@@ -39,14 +39,14 @@ export class ExampleController {
     };
   }
 
-  @Get('editor-or-admin')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Get('author-or-admin')
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Editor or Admin endpoint' })
   @ApiResponse({ status: 200, description: 'Editor data retrieved' })
   @ApiResponse({ status: 403, description: 'Forbidden - Editor or Admin role required' })
   getEditorData() {
     return {
-      message: 'This is for editors and admins',
+      message: 'This is for authors and admins',
     };
   }
 }

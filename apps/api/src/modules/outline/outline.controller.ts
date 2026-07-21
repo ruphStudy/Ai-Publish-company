@@ -30,7 +30,7 @@ export class OutlineController {
   constructor(private readonly outlineService: OutlineService) {}
 
   @Post('generate')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Generate an outline from an approved blueprint' })
   generate(
     @Body() dto: GenerateOutlineDto,
@@ -67,7 +67,7 @@ export class OutlineController {
   }
 
   @Patch(':id')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Update an outline' })
   update(
     @Param('id') id: string,
@@ -81,7 +81,7 @@ export class OutlineController {
   }
 
   @Delete(':id')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Soft delete an outline' })
   async remove(
     @Param('id') id: string,

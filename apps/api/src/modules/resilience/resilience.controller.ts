@@ -40,13 +40,13 @@ export class ResilienceController {
   diagnostics() { return this.queries.recoveryStatus(); }
 
   @Post('failures')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   recordFailure(@Body() dto: RecordFailureDto) {
     return this.engine.recordFailure(dto.policyKey, dto.operationKey, { category: dto.failureCategory, retryable: !['VALIDATION', 'AUTHENTICATION', 'AUTHORIZATION', 'PERMANENT_FAILURE'].includes(dto.failureCategory), code: dto.errorCode ?? dto.failureCategory, message: dto.errorMessage ?? dto.failureCategory }, { isolationScope: dto.isolationScope, isolationKey: dto.isolationKey, tenantId: dto.tenantId, workspaceId: dto.workspaceId, providerKey: dto.providerKey, marketplaceKey: dto.marketplaceKey, entityId: dto.entityId, correlationId: dto.correlationId, safeContext: dto.safeContext });
   }
 
   @Post('recoveries/:id/retry')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   retry(@Param('id') id: string, @CurrentUser('id') userId: string) { return this.coordinator.manualRetry(id, userId); }
 
   @Post('recoveries/:id/recover')

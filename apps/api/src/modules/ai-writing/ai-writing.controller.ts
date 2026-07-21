@@ -30,7 +30,7 @@ export class AIWritingController {
   constructor(private readonly aiWritingService: AIWritingService) {}
 
   @Post('generate')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Generate publication-ready chapter content' })
   generate(
     @Body() dto: GenerateContentDto,
@@ -73,7 +73,7 @@ export class AIWritingController {
   }
 
   @Post(':id/regenerate')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Regenerate complete chapter content' })
   regenerateChapter(
     @Param('id') id: string,
@@ -87,7 +87,7 @@ export class AIWritingController {
   }
 
   @Post(':id/sections/regenerate')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Regenerate a generated content section' })
   regenerateSection(
     @Param('id') id: string,
@@ -101,7 +101,7 @@ export class AIWritingController {
   }
 
   @Delete(':id')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Soft delete generated content' })
   async remove(
     @Param('id') id: string,

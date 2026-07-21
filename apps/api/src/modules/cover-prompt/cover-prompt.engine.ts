@@ -46,7 +46,7 @@ export class CoverPromptEngine {
     const variations = [
       {
         name: 'Minimal Editorial',
-        artStyle: 'minimal premium editorial design',
+        artStyle: 'minimal premium authorial design',
         colorPalette: style.colorPalette,
         promptModifier: 'minimal composition, refined negative space',
       },
@@ -76,7 +76,7 @@ export class CoverPromptEngine {
         prompt: `${frontCoverPrompt}, highly detailed, professional book cover`,
       },
       flux: {
-        prompt: `${frontCoverPrompt}, premium editorial composition`,
+        prompt: `${frontCoverPrompt}, premium authorial composition`,
       },
       midjourney: {
         prompt: `${frontCoverPrompt} --ar 2:3 --stylize 250`,
@@ -88,7 +88,7 @@ export class CoverPromptEngine {
         prompt: `${frontCoverPrompt}, publishing quality cover art`,
       },
       recraft: {
-        prompt: `${frontCoverPrompt}, clean vector-editorial finish`,
+        prompt: `${frontCoverPrompt}, clean vector-authorial finish`,
       },
     };
   }

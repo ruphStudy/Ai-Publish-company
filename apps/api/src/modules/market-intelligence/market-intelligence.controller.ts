@@ -44,7 +44,7 @@ export class MarketIntelligenceController {
   constructor(private readonly service: MarketIntelligenceService) {}
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Create a market intelligence record', description: 'Requires ADMIN or EDITOR role.' })
   @ApiBody({ type: CreateMarketIntelligenceDto })
   @ApiResponse({ status: HttpStatus.CREATED, description: 'Record created successfully', type: MarketIntelligenceResponseDto })
@@ -93,7 +93,7 @@ export class MarketIntelligenceController {
   }
 
   @Patch(':id')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Update a market intelligence record', description: 'Requires ADMIN or EDITOR role.' })
   @ApiParam({ name: 'id', description: 'Record ID', example: '507f1f77bcf86cd799439011' })
   @ApiBody({ type: UpdateMarketIntelligenceDto })

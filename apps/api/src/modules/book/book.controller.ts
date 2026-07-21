@@ -44,7 +44,7 @@ export class BookController {
   constructor(private readonly bookService: BookService) {}
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({
     summary: 'Create a new book',
     description: 'Create a new book. Requires ADMIN or EDITOR role.',
@@ -94,7 +94,7 @@ export class BookController {
   }
 
   @Patch(':id')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({
     summary: 'Update a book',
     description: 'Update an existing book. Requires ADMIN or EDITOR role.',

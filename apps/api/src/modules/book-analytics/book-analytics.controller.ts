@@ -31,12 +31,12 @@ export class BookAnalyticsController {
   @Get('portfolio') portfolio(@Query() query: AnalyticsQueryDto) { return this.service.portfolio(query); }
   @Get('snapshots/current') currentSnapshot(@Query('scope') scope: AnalyticsScope, @Query('entityId') entityId: string | null, @Query('currency') currency = 'USD') { return this.service.currentSnapshot(scope, entityId, currency); }
   @Get('snapshots') snapshots(@Query() query: AnalyticsSnapshotQueryDto) { return this.service.listSnapshots(query); }
-  @Post('refresh/incremental') @Roles(UserRole.ADMIN, UserRole.EDITOR) incremental(@Body() dto: AnalyticsRefreshDto, @CurrentUser('id') userId: string) { return this.service.incremental(dto, userId); }
-  @Post('refresh/rebuild') @Roles(UserRole.ADMIN, UserRole.EDITOR) rebuild(@Body() dto: AnalyticsRefreshDto, @CurrentUser('id') userId: string) { return this.service.rebuild(dto, userId); }
+  @Post('refresh/incremental') @Roles(UserRole.ADMIN, UserRole.AUTHOR) incremental(@Body() dto: AnalyticsRefreshDto, @CurrentUser('id') userId: string) { return this.service.incremental(dto, userId); }
+  @Post('refresh/rebuild') @Roles(UserRole.ADMIN, UserRole.AUTHOR) rebuild(@Body() dto: AnalyticsRefreshDto, @CurrentUser('id') userId: string) { return this.service.rebuild(dto, userId); }
   @Get('refresh/:id') refreshStatus(@Param('id') id: string) { return this.service.refreshStatus(id); }
   @Get('refresh') refreshes(@Query() query: AnalyticsRefreshQueryDto) { return this.service.listRefreshes(query); }
-  @Post('refresh/:id/cancel') @Roles(UserRole.ADMIN, UserRole.EDITOR) cancel(@Param('id') id: string) { return this.service.cancelRefresh(id); }
-  @Post('refresh/:id/retry') @Roles(UserRole.ADMIN, UserRole.EDITOR) retry(@Param('id') id: string) { return this.service.retryFailed(id); }
+  @Post('refresh/:id/cancel') @Roles(UserRole.ADMIN, UserRole.AUTHOR) cancel(@Param('id') id: string) { return this.service.cancelRefresh(id); }
+  @Post('refresh/:id/retry') @Roles(UserRole.ADMIN, UserRole.AUTHOR) retry(@Param('id') id: string) { return this.service.retryFailed(id); }
   @Delete('refresh/:id') @Roles(UserRole.ADMIN) async remove(@Param('id') id: string, @CurrentUser('id') userId: string) { await this.service.softDeleteRefresh(id, userId); return { success: true }; }
   @Post('refresh/:id/restore') @Roles(UserRole.ADMIN) restore(@Param('id') id: string) { return this.service.restoreRefresh(id); }
 }

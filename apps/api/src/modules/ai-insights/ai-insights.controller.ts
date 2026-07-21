@@ -24,13 +24,13 @@ export class AIInsightsController {
   @Get('series/:seriesId') series(@Param('seriesId') seriesId: string, @Query() query: InsightQueryDto) { return this.service.scoped(InsightScope.SERIES, seriesId, query); }
   @Get('risk') risk(@Query('projectId') projectId?: string) { return this.service.risk(projectId); }
   @Get('opportunity-explanations') opportunity(@Query('projectId') projectId?: string) { return this.service.opportunityExplanations(projectId); }
-  @Post('generate') @Roles(UserRole.ADMIN, UserRole.EDITOR) generate(@Body() dto: GenerateInsightsDto, @CurrentUser('id') userId: string) { return this.service.generate(dto, userId); }
-  @Post('refresh') @Roles(UserRole.ADMIN, UserRole.EDITOR) refresh(@Body() dto: InsightRefreshDto, @CurrentUser('id') userId: string) { return this.service.refresh(dto, userId); }
-  @Post('rebuild') @Roles(UserRole.ADMIN, UserRole.EDITOR) rebuild(@Body() dto: InsightRefreshDto, @CurrentUser('id') userId: string) { return this.service.rebuild(dto, userId); }
+  @Post('generate') @Roles(UserRole.ADMIN, UserRole.AUTHOR) generate(@Body() dto: GenerateInsightsDto, @CurrentUser('id') userId: string) { return this.service.generate(dto, userId); }
+  @Post('refresh') @Roles(UserRole.ADMIN, UserRole.AUTHOR) refresh(@Body() dto: InsightRefreshDto, @CurrentUser('id') userId: string) { return this.service.refresh(dto, userId); }
+  @Post('rebuild') @Roles(UserRole.ADMIN, UserRole.AUTHOR) rebuild(@Body() dto: InsightRefreshDto, @CurrentUser('id') userId: string) { return this.service.rebuild(dto, userId); }
   @Get('refresh/:id') refreshStatus(@Param('id') id: string) { return this.service.refreshStatus(id); }
   @Get('refresh') listRefreshes(@Query() query: InsightRefreshQueryDto) { return this.service.listRefreshes(query); }
   @Get('search') search(@Query() query: InsightQueryDto) { return this.service.search(query); }
-  @Post(':id/acknowledge') @Roles(UserRole.ADMIN, UserRole.EDITOR) acknowledge(@Param('id') id: string, @CurrentUser('id') userId: string) { return this.service.acknowledge(id, userId); }
-  @Post(':id/dismiss') @Roles(UserRole.ADMIN, UserRole.EDITOR) dismiss(@Param('id') id: string, @CurrentUser('id') userId: string) { return this.service.dismiss(id, userId); }
+  @Post(':id/acknowledge') @Roles(UserRole.ADMIN, UserRole.AUTHOR) acknowledge(@Param('id') id: string, @CurrentUser('id') userId: string) { return this.service.acknowledge(id, userId); }
+  @Post(':id/dismiss') @Roles(UserRole.ADMIN, UserRole.AUTHOR) dismiss(@Param('id') id: string, @CurrentUser('id') userId: string) { return this.service.dismiss(id, userId); }
   @Get('snapshots/current') currentSnapshot(@Query('scope') scope: InsightScope, @Query('entityId') entityId?: string) { return this.service.currentSnapshot(scope, entityId); }
 }

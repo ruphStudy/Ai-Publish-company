@@ -62,6 +62,20 @@ export class CategoryResponseDto {
   })
   color: string | null;
 
+  level?: number;
+  rank?: number;
+  trendScore?: number;
+  demandScore?: number;
+  competitionScore?: number;
+  opportunityScore?: number;
+  market?: string | null;
+  language?: string | null;
+  firstDiscoveredAt?: Date | null;
+  lastDiscoveredAt?: Date | null;
+  lastVerifiedAt?: Date | null;
+  confidence?: number;
+  children?: CategoryResponseDto[];
+
   @ApiProperty({
     description: 'Creation timestamp (UTC)',
     example: '2026-07-12T10:00:00.000Z',

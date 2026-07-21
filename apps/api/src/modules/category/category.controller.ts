@@ -21,6 +21,7 @@ import {
 } from '@nestjs/swagger';
 
 import { CategoryService } from './category.service';
+import { CategoryDiscoveryService } from './category-discovery.service';
 import {
   CategoryQueryDto} from './dto';
 import {
@@ -41,10 +42,67 @@ import { User } from '../auth/entities/user.entity';
 @UseGuards(JwtAuthGuard, RolesGuard)
 @ApiBearerAuth()
 export class CategoryController {
-  constructor(private readonly categoryService: CategoryService) {}
+  constructor(
+    private readonly categoryService: CategoryService,
+    private readonly categoryDiscoveryService: CategoryDiscoveryService,
+  ) {}
+
+  @Get('hierarchy')
+  @ApiOperation({ summary: 'Read active category hierarchy from database' })
+  async hierarchy(
+    @Query('market') market?: string,
+    @Query('language') language?: string,
+  ) {
+    return this.categoryDiscoveryService.activeHierarchy({ market, language });
+  }
+
+  @Get('admin/discovery')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'View AI category discovery status and hierarchy' })
+  async discoveryAdmin(
+    @Query('market') market?: string,
+    @Query('language') language?: string,
+  ) {
+    return this.categoryDiscoveryService.adminHierarchy({ market, language });
+  }
+
+  @Post('admin/discovery/refresh')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Trigger AI category discovery refresh' })
+  async refreshDiscovery(
+    @CurrentUser() user: User,
+    @Body() body: { market?: string; language?: string },
+  ) {
+    return this.categoryDiscoveryService.enqueueRefresh({
+      market: body?.market,
+      language: body?.language,
+      requestedBy: user.id,
+    });
+  }
+
+  @Post('admin/discovery/run-if-due')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Run category discovery if refresh is due' })
+  async runDiscoveryIfDue() {
+    return this.categoryDiscoveryService.refreshIfDue();
+  }
+
+  @Post('admin/discovery/retry')
+  @Roles(UserRole.ADMIN)
+  @ApiOperation({ summary: 'Retry the latest failed AI category discovery execution' })
+  async retryDiscovery(
+    @CurrentUser() user: User,
+    @Body() body: { market?: string; language?: string },
+  ) {
+    return this.categoryDiscoveryService.retryLatest({
+      market: body?.market,
+      language: body?.language,
+      requestedBy: user.id,
+    });
+  }
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary: 'Create a new category',
     description: 'Create a new category. Requires ADMIN or EDITOR role.',
@@ -154,7 +212,7 @@ export class CategoryController {
   }
 
   @Patch(':id')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN)
   @ApiOperation({
     summary: 'Update a category',
     description: 'Update an existing category. Requires ADMIN or EDITOR role.',

@@ -12,6 +12,7 @@ import { SettingsService } from './settings.service';
 @ApiBearerAuth()
 @Controller('settings')
 @UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(UserRole.ADMIN)
 export class SettingsController {
   constructor(private readonly settings: SettingsService) {}
 
@@ -36,13 +37,11 @@ export class SettingsController {
   }
 
   @Post('export')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
   export(@Body() dto: ExportSettingsDto) {
     return this.settings.export(dto);
   }
 
   @Post('import')
-  @Roles(UserRole.ADMIN)
   import(@Body() dto: ImportSettingsDto, @CurrentUser('id') userId: string) {
     return this.settings.import(dto, userId);
   }
@@ -58,19 +57,16 @@ export class SettingsController {
   }
 
   @Patch(':key')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
   update(@Param('key') key: string, @Body() dto: UpdateSettingDto, @CurrentUser('id') userId: string) {
     return this.settings.update(key, dto, userId);
   }
 
   @Patch(':key/reset-inherited')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
   resetInherited(@Param('key') key: string, @Body() dto: ResetSettingDto, @CurrentUser('id') userId: string) {
     return this.settings.resetToInherited(key, dto, userId);
   }
 
   @Patch(':key/reset-default')
-  @Roles(UserRole.ADMIN)
   resetDefault(@Param('key') key: string, @CurrentUser('id') userId: string) {
     return this.settings.resetToDefault(key, userId);
   }

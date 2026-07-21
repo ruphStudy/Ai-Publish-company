@@ -2,6 +2,8 @@ import {
   Injectable,
   UnauthorizedException,
   ConflictException,
+  BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
@@ -11,12 +13,13 @@ import { Types } from 'mongoose';
 import * as bcrypt from 'bcrypt';
 import { permissionsForRoles } from '@ai-publishing/shared';
 
-import { User } from './entities/user.entity';
+import { User, UserRole } from './entities/user.entity';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { AuthResponseDto } from './dto/auth-response.dto';
 import { AuditService } from '../audit/audit.service';
 import { AuditAction, AuditEntityType } from '../audit/entities/audit-log.entity';
+import { SettingsService } from '../settings/settings.service';
 
 export interface RequestContext {
   ipAddress?: string;
@@ -35,6 +38,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly config: ConfigService,
     private readonly auditService: AuditService,
+    private readonly settingsService: SettingsService,
   ) {
     this.accessTokenSecret = this.config.getOrThrow<string>('jwt.secret');
     this.accessTokenExpiry = this.config.getOrThrow<string>('jwt.expiresIn');
@@ -46,18 +50,28 @@ export class AuthService {
     dto: RegisterDto,
     context?: RequestContext,
   ): Promise<AuthResponseDto> {
-    const existingUser = await this.userModel.findOne({ email: dto.email });
+    const registration = await this.settingsService.effectiveValue('auth.public_registration_enabled', {});
+    if (registration.value !== true) {
+      throw new ForbiddenException('Public registration is currently unavailable');
+    }
+    if (dto.password !== dto.confirmPassword) {
+      throw new BadRequestException('Password confirmation does not match');
+    }
+    const email = this.normalizeEmail(dto.email);
+    const { firstName, lastName } = this.splitName(dto.fullName);
+    const existingUser = await this.userModel.findOne({ email });
     if (existingUser) {
-      throw new ConflictException('User with this email already exists');
+      throw new ConflictException('An account with this email already exists');
     }
 
     const hashedPassword = await this.hashPassword(dto.password);
 
     const user = await this.userModel.create({
-      email: dto.email,
+      email,
       password: hashedPassword,
-      firstName: dto.firstName,
-      lastName: dto.lastName,
+      firstName,
+      lastName,
+      roles: [UserRole.AUTHOR],
       createdBy: null,
     });
 
@@ -84,7 +98,7 @@ export class AuthService {
     context?: RequestContext,
   ): Promise<AuthResponseDto> {
     const user = await this.userModel
-      .findOne({ email: dto.email })
+      .findOne({ email: this.normalizeEmail(dto.email) })
       .select('+password');
 
     if (!user) {
@@ -164,12 +178,42 @@ export class AuthService {
     });
   }
 
+  async registrationStatus() {
+    const registration = await this.settingsService.effectiveValue('auth.public_registration_enabled', {});
+    return { enabled: registration.value === true };
+  }
+
   async validateUser(userId: string): Promise<User> {
     const user = await this.userModel.findById(userId);
     if (!user || !user.isActive) {
       throw new UnauthorizedException('User not found or inactive');
     }
     return user;
+  }
+
+  async listUsers() {
+    const users = await this.userModel.find().sort({ createdAt: -1 }).lean().exec();
+    return users.map((user) => this.safeUser(user as User));
+  }
+
+  async createUser(dto: { fullName: string; email: string; password: string; roles?: UserRole[]; isActive?: boolean }, adminId: string) {
+    const email = this.normalizeEmail(dto.email);
+    if (await this.userModel.findOne({ email })) throw new ConflictException('An account with this email already exists');
+    const { firstName, lastName } = this.splitName(dto.fullName);
+    const roles = this.normalizeRoles(dto.roles ?? [UserRole.AUTHOR]);
+    const user = await this.userModel.create({ email, password: await this.hashPassword(dto.password), firstName, lastName, roles, isActive: dto.isActive ?? true, createdBy: new Types.ObjectId(adminId), updatedBy: new Types.ObjectId(adminId) });
+    return this.safeUser(user);
+  }
+
+  async updateUser(id: string, dto: { fullName?: string; roles?: UserRole[]; isActive?: boolean; password?: string }, adminId: string) {
+    const update: Record<string, unknown> = { updatedBy: new Types.ObjectId(adminId) };
+    if (dto.fullName) Object.assign(update, this.splitName(dto.fullName));
+    if (dto.roles) update.roles = this.normalizeRoles(dto.roles);
+    if (dto.isActive !== undefined) update.isActive = dto.isActive;
+    if (dto.password) update.password = await this.hashPassword(dto.password);
+    const user = await this.userModel.findByIdAndUpdate(id, update, { new: true });
+    if (!user) throw new BadRequestException('User not found');
+    return this.safeUser(user);
   }
 
   private async generateAuthResponse(user: User): Promise<AuthResponseDto> {
@@ -218,5 +262,25 @@ export class AuthService {
 
   private async comparePasswords(plain: string, hashed: string): Promise<boolean> {
     return bcrypt.compare(plain, hashed);
+  }
+
+  private normalizeEmail(email: string) {
+    return email.trim().toLowerCase();
+  }
+
+  private splitName(fullName: string) {
+    const parts = fullName.trim().replace(/\s+/g, ' ').split(' ');
+    const firstName = parts.shift() ?? 'Author';
+    const lastName = parts.join(' ') || 'User';
+    return { firstName: firstName.slice(0, 50), lastName: lastName.slice(0, 50) };
+  }
+
+  private normalizeRoles(roles: UserRole[]) {
+    const allowed = roles.filter((role) => [UserRole.ADMIN, UserRole.AUTHOR].includes(role));
+    return [...new Set(allowed.length ? allowed : [UserRole.AUTHOR])];
+  }
+
+  private safeUser(user: User) {
+    return { id: user.id ?? String(user._id), email: user.email, firstName: user.firstName, lastName: user.lastName, roles: user.roles, isActive: user.isActive, permissions: permissionsForRoles(user.roles), createdAt: user.createdAt, updatedAt: user.updatedAt };
   }
 }

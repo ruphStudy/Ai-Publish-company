@@ -23,13 +23,48 @@ export class CategoryQueryDto {
   status?: CategoryStatus;
 
   @ApiPropertyOptional({
+    description: 'Filter by parent category ID. Use root for top-level categories.',
+    example: 'root',
+  })
+  @IsString()
+  @IsOptional()
+  parentId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Filter by category hierarchy level',
+    example: 0,
+  })
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(10)
+  @IsOptional()
+  level?: number;
+
+  @ApiPropertyOptional({
+    description: 'Filter by market',
+    example: 'US',
+  })
+  @IsString()
+  @IsOptional()
+  market?: string;
+
+  @ApiPropertyOptional({
+    description: 'Filter by language',
+    example: 'en',
+  })
+  @IsString()
+  @IsOptional()
+  language?: string;
+
+  @ApiPropertyOptional({
     description: 'Field to sort by',
-    enum: ['name', 'displayOrder', 'createdAt', 'updatedAt'],
+    enum: ['name', 'displayOrder', 'createdAt', 'updatedAt', 'rank', 'opportunityScore', 'trendScore'],
     default: 'displayOrder',
     example: 'displayOrder',
   })
-  @IsIn(['name', 'displayOrder', 'createdAt', 'updatedAt'], {
-    message: 'sortBy must be one of: name, displayOrder, createdAt, updatedAt',
+  @IsIn(['name', 'displayOrder', 'createdAt', 'updatedAt', 'rank', 'opportunityScore', 'trendScore'], {
+    message: 'sortBy must be one of: name, displayOrder, createdAt, updatedAt, rank, opportunityScore, trendScore',
   })
   @IsOptional()
   sortBy?: string;

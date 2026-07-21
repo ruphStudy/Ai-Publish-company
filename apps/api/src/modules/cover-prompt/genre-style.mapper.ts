@@ -32,11 +32,11 @@ export class GenreStyleMapper {
     ) {
       return {
         visualTheme: 'clarity, growth, and confident transformation',
-        artStyle: 'premium modern editorial design',
+        artStyle: 'premium modern authorial design',
         colorPalette: ['deep navy', 'white', 'electric blue'],
         typographyStyle: 'bold modern sans-serif typography',
         coverLayout: 'minimal title-led composition with a single symbolic element',
-        illustrationStyle: 'clean conceptual vector and editorial illustration',
+        illustrationStyle: 'clean conceptual vector and authorial illustration',
       };
     }
 
@@ -74,7 +74,7 @@ export class GenreStyleMapper {
       colorPalette: ['charcoal', 'warm white', 'teal'],
       typographyStyle: 'modern readable serif and sans-serif combination',
       coverLayout: 'balanced title-led composition with refined focal point',
-      illustrationStyle: 'editorial conceptual illustration',
+      illustrationStyle: 'authorial conceptual illustration',
     };
   }
 }

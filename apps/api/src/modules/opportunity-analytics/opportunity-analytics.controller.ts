@@ -25,18 +25,18 @@ export class OpportunityAnalyticsController {
   @Get('search') search(@Query() query: OpportunityQueryDto) { return this.service.search(query); }
   @Get(':id') get(@Param('id') id: string) { return this.service.get(id); }
   @Get(':id/evidence') evidence(@Param('id') id: string) { return this.service.evidence(id); }
-  @Post('refresh/incremental') @Roles(UserRole.ADMIN, UserRole.EDITOR) incremental(@Body() dto: OpportunityRefreshDto, @CurrentUser('id') userId: string) { return this.service.incremental(dto, userId); }
-  @Post('refresh/rebuild') @Roles(UserRole.ADMIN, UserRole.EDITOR) rebuild(@Body() dto: OpportunityRefreshDto, @CurrentUser('id') userId: string) { return this.service.rebuild(dto, userId); }
+  @Post('refresh/incremental') @Roles(UserRole.ADMIN, UserRole.AUTHOR) incremental(@Body() dto: OpportunityRefreshDto, @CurrentUser('id') userId: string) { return this.service.incremental(dto, userId); }
+  @Post('refresh/rebuild') @Roles(UserRole.ADMIN, UserRole.AUTHOR) rebuild(@Body() dto: OpportunityRefreshDto, @CurrentUser('id') userId: string) { return this.service.rebuild(dto, userId); }
   @Get('refresh/:id') refreshStatus(@Param('id') id: string) { return this.service.refreshStatus(id); }
   @Get('refresh') refreshes(@Query() query: OpportunityRefreshQueryDto) { return this.service.listRefreshes(query); }
-  @Post('refresh/:id/cancel') @Roles(UserRole.ADMIN, UserRole.EDITOR) cancelRefresh(@Param('id') id: string) { return this.service.cancelRefresh(id); }
-  @Post('refresh/:id/retry') @Roles(UserRole.ADMIN, UserRole.EDITOR) retryRefresh(@Param('id') id: string) { return this.service.retryFailedRefresh(id); }
-  @Post(':id/accept') @Roles(UserRole.ADMIN, UserRole.EDITOR) accept(@Param('id') id: string, @Body() dto: OpportunityActionDto, @CurrentUser('id') userId: string) { return this.service.transition(id, OpportunityStatus.ACCEPTED, dto, userId); }
-  @Post(':id/in-progress') @Roles(UserRole.ADMIN, UserRole.EDITOR) inProgress(@Param('id') id: string, @Body() dto: OpportunityActionDto, @CurrentUser('id') userId: string) { return this.service.transition(id, OpportunityStatus.IN_PROGRESS, dto, userId); }
-  @Post(':id/snooze') @Roles(UserRole.ADMIN, UserRole.EDITOR) snooze(@Param('id') id: string, @Body() dto: OpportunityActionDto, @CurrentUser('id') userId: string) { return this.service.transition(id, OpportunityStatus.SNOOZED, dto, userId); }
-  @Post(':id/dismiss') @Roles(UserRole.ADMIN, UserRole.EDITOR) dismiss(@Param('id') id: string, @Body() dto: OpportunityActionDto, @CurrentUser('id') userId: string) { return this.service.transition(id, OpportunityStatus.DISMISSED, dto, userId); }
-  @Post(':id/resolve') @Roles(UserRole.ADMIN, UserRole.EDITOR) resolve(@Param('id') id: string, @Body() dto: OpportunityActionDto, @CurrentUser('id') userId: string) { return this.service.transition(id, OpportunityStatus.RESOLVED, dto, userId); }
-  @Post(':id/reopen') @Roles(UserRole.ADMIN, UserRole.EDITOR) reopen(@Param('id') id: string, @Body() dto: OpportunityActionDto, @CurrentUser('id') userId: string) { return this.service.transition(id, OpportunityStatus.ACTIVE, dto, userId); }
+  @Post('refresh/:id/cancel') @Roles(UserRole.ADMIN, UserRole.AUTHOR) cancelRefresh(@Param('id') id: string) { return this.service.cancelRefresh(id); }
+  @Post('refresh/:id/retry') @Roles(UserRole.ADMIN, UserRole.AUTHOR) retryRefresh(@Param('id') id: string) { return this.service.retryFailedRefresh(id); }
+  @Post(':id/accept') @Roles(UserRole.ADMIN, UserRole.AUTHOR) accept(@Param('id') id: string, @Body() dto: OpportunityActionDto, @CurrentUser('id') userId: string) { return this.service.transition(id, OpportunityStatus.ACCEPTED, dto, userId); }
+  @Post(':id/in-progress') @Roles(UserRole.ADMIN, UserRole.AUTHOR) inProgress(@Param('id') id: string, @Body() dto: OpportunityActionDto, @CurrentUser('id') userId: string) { return this.service.transition(id, OpportunityStatus.IN_PROGRESS, dto, userId); }
+  @Post(':id/snooze') @Roles(UserRole.ADMIN, UserRole.AUTHOR) snooze(@Param('id') id: string, @Body() dto: OpportunityActionDto, @CurrentUser('id') userId: string) { return this.service.transition(id, OpportunityStatus.SNOOZED, dto, userId); }
+  @Post(':id/dismiss') @Roles(UserRole.ADMIN, UserRole.AUTHOR) dismiss(@Param('id') id: string, @Body() dto: OpportunityActionDto, @CurrentUser('id') userId: string) { return this.service.transition(id, OpportunityStatus.DISMISSED, dto, userId); }
+  @Post(':id/resolve') @Roles(UserRole.ADMIN, UserRole.AUTHOR) resolve(@Param('id') id: string, @Body() dto: OpportunityActionDto, @CurrentUser('id') userId: string) { return this.service.transition(id, OpportunityStatus.RESOLVED, dto, userId); }
+  @Post(':id/reopen') @Roles(UserRole.ADMIN, UserRole.AUTHOR) reopen(@Param('id') id: string, @Body() dto: OpportunityActionDto, @CurrentUser('id') userId: string) { return this.service.transition(id, OpportunityStatus.ACTIVE, dto, userId); }
   @Post('preview') preview(@Body() dto: OpportunityRefreshDto) { return this.service.preview(dto); }
   @Get('snapshots/current') currentSnapshot(@Query('scope') scope: OpportunityScope, @Query('entityId') entityId?: string) { return this.service.currentSnapshot(scope, entityId); }
   @Get('snapshots') snapshots(@Query() query: OpportunityQueryDto) { return this.service.listSnapshots(query); }

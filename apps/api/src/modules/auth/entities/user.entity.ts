@@ -4,8 +4,7 @@ import { Document, Types } from 'mongoose';
 
 export enum UserRole {
   ADMIN = 'admin',
-  EDITOR = 'editor',
-  VIEWER = 'viewer',
+  AUTHOR = 'author',
 }
 
 @Schema({ timestamps: true, collection: 'users' })
@@ -22,7 +21,7 @@ export class User extends Document {
   @Prop({ type: String, required: true, trim: true, minlength: 2, maxlength: 50 })
   lastName: string;
 
-  @Prop({ type: [String], enum: UserRole, default: [UserRole.VIEWER] })
+  @Prop({ type: [String], enum: UserRole, default: [UserRole.AUTHOR] })
   roles: UserRole[];
 
   @Prop({ type: Boolean, default: true, index: true })

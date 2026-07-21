@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, LogIn } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/features/auth/auth-provider';
+import { postLoginPath } from '@/features/auth/role-routing';
 
 export function LoginPage() {
   const auth = useAuth();
@@ -32,12 +33,13 @@ export function LoginPage() {
           <Button className="w-full" disabled={!email || !password} onClick={async () => {
             setError(null);
             try {
-              await auth.login({ email, password });
-              navigate(from, { replace: true });
+              const user = await auth.login({ email, password });
+              navigate(from === '/dashboard' ? postLoginPath(user) : from, { replace: true });
             } catch {
               setError('Invalid email or password.');
             }
           }}><LogIn className="mr-2 h-4 w-4" />Sign in</Button>
+          <p className="text-center text-sm text-muted-foreground">New to APC? <Link className="font-medium text-primary" to="/auth/register">Create an account</Link></p>
         </CardContent>
       </Card>
     </main>

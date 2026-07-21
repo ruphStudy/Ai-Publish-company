@@ -16,7 +16,7 @@ export class QualityReviewController {
   constructor(private readonly service: QualityReviewService) {}
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Review generated manuscript quality' })
   create(@Body() dto: CreateQualityReviewDto, @CurrentUser('id') userId: string) {
     return this.service.create({ ...dto, createdBy: userId });
@@ -39,7 +39,7 @@ export class QualityReviewController {
   findOne(@Param('id') id: string) { return this.service.findById(id); }
 
   @Patch(':id')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Update quality review status' })
   update(@Param('id') id: string, @Body() dto: UpdateQualityReviewDto, @CurrentUser('id') userId: string) {
     return this.service.update(id, { ...dto, updatedBy: userId });

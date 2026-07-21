@@ -10,6 +10,7 @@ export class JobExecutionRepository {
   create(input: Partial<JobExecution>) { return this.model.create({ executionId: input.executionId ?? `JEX-${randomUUID()}`, ...input }); }
   update(id: string, update: UpdateQuery<JobExecution>) { return this.model.findOneAndUpdate({ executionId: id }, update, { new: true }).exec(); }
   findById(id: string) { return this.model.findOne({ executionId: id }).exec(); }
+  findLatest(filter: FilterQuery<JobExecution>) { return this.model.findOne(filter).sort({ createdAt: -1 }).exec(); }
   findActive(filter: FilterQuery<JobExecution>) { return this.model.findOne({ ...filter, status: { $in: [JobExecutionStatus.PENDING, JobExecutionStatus.SCHEDULED, JobExecutionStatus.QUEUED, JobExecutionStatus.RUNNING, JobExecutionStatus.RETRYING] } }).exec(); }
   paginate(filter: FilterQuery<JobExecution>, page = 1, limit = 25) { const bounded = Math.min(Math.max(limit, 1), 100); const skip = (Math.max(page, 1) - 1) * bounded; return Promise.all([this.model.find(filter).sort({ createdAt: -1 }).skip(skip).limit(bounded).exec(), this.model.countDocuments(filter).exec()]).then(([items, total]) => ({ items, total, page, limit: bounded })); }
   cleanup(before: Date, statuses: JobExecutionStatus[]) { return this.model.updateMany({ status: { $in: statuses }, updatedAt: { $lt: before } }, { isDeleted: true, deletedAt: new Date() }).exec(); }

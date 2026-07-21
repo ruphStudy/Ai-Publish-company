@@ -13,6 +13,7 @@ import { CancelJobDto, JobExecutionQueryDto, ScheduleQueryDto, TriggerJobDto, Up
 @ApiBearerAuth()
 @Controller('background-jobs')
 @UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(UserRole.ADMIN)
 export class BackgroundJobController {
   constructor(private readonly jobs: BackgroundJobService, private readonly queries: JobQueryService) {}
 
@@ -29,42 +30,33 @@ export class BackgroundJobController {
   progress(@Param('id') id: string) { return this.queries.execution(id).then((execution) => ({ executionId: id, status: execution?.status, progress: execution?.progress ?? 0, checkpoint: execution?.checkpoint ?? {} })); }
 
   @Post('trigger')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
   trigger(@Body() dto: TriggerJobDto, @CurrentUser('id') userId: string) { return this.jobs.trigger(dto, userId); }
 
   @Post('executions/:id/retry')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
   retry(@Param('id') id: string, @CurrentUser('id') userId: string) { return this.jobs.retry(id, userId); }
 
   @Post('executions/:id/cancel')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
   cancel(@Param('id') id: string, @Body() dto: CancelJobDto, @CurrentUser('id') userId: string) { return this.jobs.cancel(id, dto, userId); }
 
   @Post('executions/:id/pause')
-  @Roles(UserRole.ADMIN)
   pause(@Param('id') id: string, @CurrentUser('id') userId: string) { return this.jobs.pause(id, userId); }
 
   @Post('executions/:id/resume')
-  @Roles(UserRole.ADMIN)
   resume(@Param('id') id: string, @CurrentUser('id') userId: string) { return this.jobs.resume(id, userId); }
 
   @Get('schedules')
   schedules(@Query() query: ScheduleQueryDto) { return this.queries.schedulesList(query); }
 
   @Post('schedules')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
   upsertSchedule(@Body() dto: UpsertJobScheduleDto, @CurrentUser('id') userId: string) { return this.jobs.upsertSchedule(dto, userId); }
 
   @Patch('schedules/:id/enable')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
   enableSchedule(@Param('id') id: string, @CurrentUser('id') userId: string) { return this.jobs.enableSchedule(id, true, userId); }
 
   @Patch('schedules/:id/disable')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
   disableSchedule(@Param('id') id: string, @CurrentUser('id') userId: string) { return this.jobs.enableSchedule(id, false, userId); }
 
   @Post('schedules/trigger-due')
-  @Roles(UserRole.ADMIN)
   triggerDueSchedules() { return this.jobs.triggerDueSchedules(); }
 
   @Get('health/queues')

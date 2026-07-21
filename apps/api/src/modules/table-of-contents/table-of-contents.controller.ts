@@ -30,7 +30,7 @@ export class TableOfContentsController {
   constructor(private readonly tableOfContentsService: TableOfContentsService) {}
 
   @Post('generate')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Generate publication-ready table of contents' })
   generate(
     @Body() dto: GenerateTableOfContentsDto,
@@ -67,7 +67,7 @@ export class TableOfContentsController {
   }
 
   @Patch(':id')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Update TOC' })
   update(
     @Param('id') id: string,
@@ -81,7 +81,7 @@ export class TableOfContentsController {
   }
 
   @Post(':id/regenerate')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Regenerate TOC' })
   regenerate(
     @Param('id') id: string,
@@ -91,7 +91,7 @@ export class TableOfContentsController {
   }
 
   @Delete(':id')
-  @Roles(UserRole.ADMIN, UserRole.EDITOR)
+  @Roles(UserRole.ADMIN, UserRole.AUTHOR)
   @ApiOperation({ summary: 'Soft delete TOC' })
   async remove(
     @Param('id') id: string,

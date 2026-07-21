@@ -29,8 +29,16 @@ export class AiResponseParser {
       : {};
     const promptTokens = this.number(usage.input_tokens ?? usage.prompt_tokens);
     const completionTokens = this.number(usage.output_tokens ?? usage.completion_tokens);
+    const inputDetails = usage.input_tokens_details && typeof usage.input_tokens_details === 'object' ? usage.input_tokens_details as Record<string, unknown> : {};
+    const outputDetails = usage.output_tokens_details && typeof usage.output_tokens_details === 'object' ? usage.output_tokens_details as Record<string, unknown> : {};
+    const cachedInputTokens = this.number(inputDetails.cached_tokens ?? usage.cached_input_tokens);
+    const reasoningTokens = this.number(outputDetails.reasoning_tokens ?? usage.reasoning_tokens);
     const reportedTotal = this.number(usage.total_tokens);
     return {
+      inputTokens: promptTokens,
+      cachedInputTokens,
+      outputTokens: completionTokens,
+      reasoningTokens,
       promptTokens,
       completionTokens,
       totalTokens: reportedTotal || promptTokens + completionTokens,
