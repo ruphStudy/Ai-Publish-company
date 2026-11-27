@@ -45,7 +45,7 @@ async function bootstrap(): Promise<void> {
     SwaggerModule.setup('docs', app, document);
   }
 
-  const port = config.get<number>('api.port', 3000);
+  const port = config.get<number>('api.port', 3001);
   await app.listen(port);
   Logger.log(`API listening on port ${port}`, 'Bootstrap');
 }

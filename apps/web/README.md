@@ -83,7 +83,7 @@ src/
 ## Environment Variables
 
 ```env
-VITE_API_BASE_URL=http://localhost:3000
+VITE_API_BASE_URL=http://localhost:3001
 ```
 
 ## Usage Examples

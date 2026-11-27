@@ -2,6 +2,8 @@ import type { Query } from 'mongoose';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Schema as MongooseSchema, Types } from 'mongoose';
 import { GenerationRequestStage } from './generation-request.entity';
+import { PublishingProfileKey, StructuredChapterQualityScores, StructuredContentBlock } from '../structured-content.types';
+import { ChapterReviewDecision } from '../chapter-review-decision';
 
 export enum BookGenerationStageStatus {
   QUEUED = 'QUEUED',
@@ -23,7 +25,7 @@ export enum BookGenerationUnitType {
 }
 
 @Schema({ timestamps: true, collection: 'book_generation_stages' })
-export class BookGenerationStage extends Document {
+export class BookGenerationStage {
   @Prop({ type: Types.ObjectId, ref: 'BookProject', required: true, index: true })
   bookId: Types.ObjectId;
 
@@ -110,6 +112,9 @@ export class BookGenerationStage extends Document {
 
   @Prop({ type: Boolean, default: false, index: true })
   isDeleted: boolean;
+
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 export const BookGenerationStageSchema = SchemaFactory.createForClass(BookGenerationStage);
@@ -210,7 +215,7 @@ export enum ChapterReviewStatus {
 }
 
 @Schema({ timestamps: true, collection: 'generated_chapters' })
-export class GeneratedChapter extends Document {
+export class GeneratedChapter {
   @Prop({ type: Types.ObjectId, ref: 'BookProject', required: true, index: true })
   bookId: Types.ObjectId;
 
@@ -241,6 +246,57 @@ export class GeneratedChapter extends Document {
   @Prop({ type: MongooseSchema.Types.Mixed, default: {} })
   content: Record<string, unknown>;
 
+  @Prop({ type: [MongooseSchema.Types.Mixed], default: [] })
+  contentBlocks: StructuredContentBlock[];
+
+  @Prop({ type: String, enum: PublishingProfileKey, default: PublishingProfileKey.GENERAL_NONFICTION, index: true })
+  publishingProfile: PublishingProfileKey;
+
+  @Prop({ type: MongooseSchema.Types.Mixed, default: null })
+  structuredQualityScores: StructuredChapterQualityScores | null;
+
+  @Prop({ type: Number, default: 1, min: 1 })
+  contentVersion: number;
+
+  @Prop({ type: String, default: null, index: true })
+  contentHash: string | null;
+
+  @Prop({ type: String, enum: ChapterReviewDecision, default: null })
+  reviewDecision: ChapterReviewDecision | null;
+
+  @Prop({ type: Number, default: null, min: 0, max: 100 })
+  reviewScore: number | null;
+
+  @Prop({ type: Number, default: 0, min: 0 })
+  selfReviewAttemptCount: number;
+
+  @Prop({ type: Number, default: 0, min: 0 })
+  revisionAttemptCount: number;
+
+  @Prop({ type: Number, default: 0, min: 0 })
+  regenerationAttemptCount: number;
+
+  @Prop({ type: Number, default: 0, min: 0 })
+  structuredRepairAttemptCount: number;
+
+  @Prop({ type: String, default: null })
+  lastInvalidStructuredHash: string | null;
+
+  @Prop({ type: String, default: null })
+  chapterWorkflowStage: string | null;
+
+  @Prop({ type: MongooseSchema.Types.Mixed, default: null })
+  pendingStructuredOutput: Record<string, unknown> | null;
+
+  @Prop({ type: [MongooseSchema.Types.Mixed], default: [] })
+  structuredValidationErrors: Array<Record<string, unknown>>;
+
+  @Prop({ type: String, default: null })
+  structuredRepairSourceStage: string | null;
+
+  @Prop({ type: [MongooseSchema.Types.Mixed], default: [] })
+  reviewHistory: Array<Record<string, unknown>>;
+
   @Prop({ type: MongooseSchema.Types.Mixed, default: {} })
   review: Record<string, unknown>;
 
@@ -258,6 +314,9 @@ export class GeneratedChapter extends Document {
 
   @Prop({ type: Boolean, default: false, index: true })
   isDeleted: boolean;
+
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 export const GeneratedChapterSchema = SchemaFactory.createForClass(GeneratedChapter);

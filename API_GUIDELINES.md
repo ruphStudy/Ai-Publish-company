@@ -1322,7 +1322,7 @@ name: string;
 ### **Swagger UI Location**
 
 ```
-http://localhost:3000/docs
+http://localhost:3001/docs
 ```
 
 ---

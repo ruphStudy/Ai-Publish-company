@@ -1,5 +1,6 @@
 import { ForbiddenException, BadRequestException } from '@nestjs/common';
 import { Types } from 'mongoose';
+import { PromptRegistryService } from '../../core/ai/prompt-registry/prompt-registry.service';
 jest.mock('../background-jobs/background-job.service', () => ({ BackgroundJobService: class BackgroundJobService {} }));
 import { CategoryDiscoveryService } from './category-discovery.service';
 import { CategoryStatus } from './entities/category.entity';
@@ -19,7 +20,8 @@ function makeService(overrides: Partial<{
   const ai = { generate: jest.fn(), ...overrides.ai };
   const settings = { effectiveValue: jest.fn().mockResolvedValue({ value: 30 }), ...overrides.settings };
   const jobs = { trigger: jest.fn().mockResolvedValue({ executionId: 'JEX-1' }), upsertSchedule: jest.fn().mockResolvedValue({ scheduleId: 'category-discovery-refresh' }), triggerDueSchedules: jest.fn().mockResolvedValue([{ executionId: 'JEX-DUE' }]), ...overrides.jobs };
-  return { service: new CategoryDiscoveryService(repository as never, ai as never, settings as never, jobs as never), repository, ai, settings, jobs };
+  const executions = { findActive: jest.fn().mockResolvedValue(null), findLatest: jest.fn().mockResolvedValue(null), update: jest.fn() };
+  return { service: new CategoryDiscoveryService(repository as never, ai as never, settings as never, jobs as never, executions as never, new PromptRegistryService()), repository, ai, settings, jobs };
 }
 
 function payload(rootCount = 50) {

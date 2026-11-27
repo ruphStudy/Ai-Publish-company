@@ -1,6 +1,7 @@
 import type { Query } from 'mongoose';
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Schema as MongooseSchema, Types } from 'mongoose';
+import { PublishingProfileKey } from '../structured-content.types';
 
 export enum BookProjectStatus {
   DRAFT = 'DRAFT',
@@ -79,6 +80,9 @@ export class BookProject extends Document {
 
   @Prop({ type: String, trim: true, maxlength: 100, default: null })
   writingStyle: string | null;
+
+  @Prop({ type: String, enum: PublishingProfileKey, default: PublishingProfileKey.GENERAL_NONFICTION, index: true })
+  publishingProfile: PublishingProfileKey;
 
   @Prop({ type: String, trim: true, maxlength: 100, default: null })
   tone: string | null;

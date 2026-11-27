@@ -1,10 +1,12 @@
 import { Injectable } from '@nestjs/common';
+import { PromptRegistryService } from '../../../core/ai/prompt-registry/prompt-registry.service';
 import { OutlinePromptTemplateManager } from './outline-prompt-template.manager';
 
 @Injectable()
 export class OutlinePromptBuilder {
   constructor(
     private readonly templateManager: OutlinePromptTemplateManager,
+    private readonly registry: PromptRegistryService,
   ) {}
 
   build(blueprint: Record<string, unknown>): string {
@@ -32,9 +34,9 @@ export class OutlinePromptBuilder {
       metadata: blueprint.metadata,
     };
 
-    return `${this.templateManager.getInstructions()}
-
-Approved Book Blueprint:
-${JSON.stringify(blueprintPayload)}`;
+    return this.registry.render('outline.generate', {
+      instructions: this.templateManager.getInstructions(),
+      blueprint: JSON.stringify(blueprintPayload),
+    }, this.templateManager.getVersion()).prompt;
   }
 }

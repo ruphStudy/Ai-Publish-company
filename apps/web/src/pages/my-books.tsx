@@ -1,16 +1,15 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, BookOpen, RotateCcw, Search, Sparkles } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowRight, BookOpen, Search, Sparkles } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { fetchProjects, projectQueryKeys, retryGeneration } from '@/features/projects/project-api';
+import { fetchProjects, projectQueryKeys } from '@/features/projects/project-api';
 
 const STATUS_OPTIONS = ['ALL', 'DRAFT', 'GENERATING', 'REVIEW_READY', 'GENERATION_FAILED', 'CANCELLED', 'PUBLISHED', 'ARCHIVED'];
 
@@ -54,17 +53,8 @@ export function MyBooksPage() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('ALL');
   const [page, setPage] = useState(1);
-  const [retryBookId, setRetryBookId] = useState<string | null>(null);
-  const queryClient = useQueryClient();
   const params = useMemo(() => ({ search: search || undefined, status: status === 'ALL' ? undefined : status, page, limit: 10, sortBy: 'updatedAt' as const, sortOrder: 'desc' as const }), [search, status, page]);
   const projects = useQuery({ queryKey: projectQueryKeys.list(params), queryFn: () => fetchProjects(params) });
-  const retryMutation = useMutation({
-    mutationFn: (id: string) => retryGeneration(id),
-    onSuccess: async () => {
-      setRetryBookId(null);
-      await queryClient.invalidateQueries({ queryKey: ['projects'] });
-    },
-  });
   const books = projects.data?.data ?? [];
 
   return (
@@ -95,7 +85,6 @@ export function MyBooksPage() {
                 <Progress value={project.progress ?? 0} />
                 <div className="flex flex-wrap justify-end gap-2">
                   <Button asChild variant="outline"><Link to={`/projects/${project.id}`}>View<ArrowRight className="ml-2 h-4 w-4" /></Link></Button>
-                  {project.status === 'GENERATION_FAILED' ? <Button variant="outline" onClick={() => setRetryBookId(project.id)} disabled={retryMutation.isPending}><RotateCcw className="mr-2 h-4 w-4" />Retry Generation</Button> : null}
                   <Button asChild><Link to={action.path}>{action.label}</Link></Button>
                 </div>
               </CardContent>
@@ -105,16 +94,6 @@ export function MyBooksPage() {
       </div>
 
       {projects.data && projects.data.meta.totalPages > 1 ? <div className="flex justify-end gap-2"><Button variant="outline" disabled={!projects.data.meta.hasPrevPage} onClick={() => setPage((value) => Math.max(1, value - 1))}>Previous</Button><Button variant="outline" disabled={!projects.data.meta.hasNextPage} onClick={() => setPage((value) => value + 1)}>Next</Button></div> : null}
-      <Dialog open={Boolean(retryBookId)} onOpenChange={(open) => !open && setRetryBookId(null)}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Retry Generation</DialogTitle></DialogHeader>
-          <p className="text-sm text-muted-foreground">Retry generation from the last completed step? Your completed chapters will be preserved.</p>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setRetryBookId(null)} disabled={retryMutation.isPending}>Cancel</Button>
-            <Button onClick={() => retryBookId && retryMutation.mutate(retryBookId)} disabled={!retryBookId || retryMutation.isPending}>Retry Generation</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

@@ -9,7 +9,7 @@ export class MockAiProvider {
     return {
       provider: 'openai', model: request.model, content: this.content,
       requestId: 'mock-request',
-      usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 },
+      usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2, inputTokens: 1, cachedInputTokens: 0, outputTokens: 1, reasoningTokens: 0 },
     };
   }
 }

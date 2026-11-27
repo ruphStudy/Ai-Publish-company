@@ -1,10 +1,12 @@
 import { Injectable } from '@nestjs/common';
+import { PromptRegistryService } from '../../../core/ai/prompt-registry/prompt-registry.service';
 import { AIWritingPromptTemplateManager } from './ai-writing-prompt-template.manager';
 
 @Injectable()
 export class AIWritingPromptBuilder {
   constructor(
     private readonly templateManager: AIWritingPromptTemplateManager,
+    private readonly registry: PromptRegistryService,
   ) {}
 
   buildChapterPrompt(
@@ -13,41 +15,13 @@ export class AIWritingPromptBuilder {
     chapter: Record<string, unknown>,
     instruction?: string,
   ): string {
-    return `${this.templateManager.getChapterInstructions()}
-
-Book Blueprint:
-${JSON.stringify({
-  title: blueprint.title,
-  objective: blueprint.objective,
-  targetAudience: blueprint.targetAudience,
-  language: blueprint.language,
-  writingStyle: blueprint.writingStyle,
-  tone: blueprint.tone,
-  niche: blueprint.niche,
-})}
-
-Book Outline:
-${JSON.stringify({
-  title: outline.title,
-  outlineSummary: outline.outlineSummary,
-})}
-
-Approved Chapter Blueprint:
-${JSON.stringify({
-  chapterNumber: chapter.chapterNumber,
-  chapterTitle: chapter.chapterTitle,
-  objective: chapter.objective,
-  summary: chapter.summary,
-  writingInstructions: chapter.writingInstructions,
-  keyConcepts: chapter.keyConcepts,
-  examples: chapter.examples,
-  references: chapter.references,
-  dependencies: chapter.dependencies,
-  sections: chapter.sections,
-})}
-
-Additional Instruction:
-${instruction ?? 'Generate complete chapter content according to the chapter blueprint.'}`;
+    return this.registry.render('ai-writing.chapter', {
+      instructions: this.templateManager.getChapterInstructions(),
+      blueprint: JSON.stringify({ title: blueprint.title, objective: blueprint.objective, targetAudience: blueprint.targetAudience, language: blueprint.language, writingStyle: blueprint.writingStyle, tone: blueprint.tone, niche: blueprint.niche }),
+      outline: JSON.stringify({ title: outline.title, outlineSummary: outline.outlineSummary }),
+      chapter: JSON.stringify({ chapterNumber: chapter.chapterNumber, chapterTitle: chapter.chapterTitle, objective: chapter.objective, summary: chapter.summary, writingInstructions: chapter.writingInstructions, keyConcepts: chapter.keyConcepts, examples: chapter.examples, references: chapter.references, dependencies: chapter.dependencies, sections: chapter.sections }),
+      additionalInstruction: instruction,
+    }, this.templateManager.getVersion()).prompt;
   }
 
   buildSectionPrompt(
@@ -55,19 +29,11 @@ ${instruction ?? 'Generate complete chapter content according to the chapter blu
     section: Record<string, unknown>,
     instruction?: string,
   ): string {
-    return `${this.templateManager.getSectionInstructions()}
-
-Chapter Context:
-${JSON.stringify({
-  chapterTitle: content.chapterTitle,
-  generatedContent: content.generatedContent,
-  metadata: content.metadata,
-})}
-
-Section Blueprint:
-${JSON.stringify(section)}
-
-Additional Instruction:
-${instruction ?? 'Regenerate this section while preserving chapter consistency.'}`;
+    return this.registry.render('ai-writing.section', {
+      instructions: this.templateManager.getSectionInstructions(),
+      chapterContext: JSON.stringify({ chapterTitle: content.chapterTitle, generatedContent: content.generatedContent, metadata: content.metadata }),
+      section: JSON.stringify(section),
+      additionalInstruction: instruction,
+    }, this.templateManager.getVersion()).prompt;
   }
 }

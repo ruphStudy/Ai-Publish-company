@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
 import { OpenAiClientService } from '../../core/ai/openai-client.service';
+import { PromptRegistryService } from '../../core/ai/prompt-registry/prompt-registry.service';
 import { aiWritingConfig } from '../ai-writing/config/ai-writing.config';
 import {
   BookProject,
@@ -69,6 +70,7 @@ export class GenerationOrchestrator {
     @InjectModel(GenerationStageOutput.name)
     private readonly stageOutputModel: Model<GenerationStageOutput>,
     private readonly ai: OpenAiClientService,
+    private readonly prompts: PromptRegistryService,
   ) {}
 
   async run(input: GenerationOrchestratorRunInput): Promise<Record<string, unknown>> {
@@ -277,25 +279,21 @@ export class GenerationOrchestrator {
     request: GenerationRequest,
     previousOutputId: string | null,
   ): Promise<GenerationJson> {
-    const prompt = [
-      'Return valid JSON only. Do not include markdown.',
-      `Pipeline stage: ${stage}.`,
-      `Book setup: ${JSON.stringify(request.bookSetup)}.`,
-      `Category hierarchy: ${JSON.stringify(request.categoryHierarchy)}.`,
-      `Previous output reference: ${previousOutputId ?? 'none'}.`,
-      this.stageContract(stage),
-    ].join('\n');
+    const prompt = this.prompts.render('generation.legacy.stage', {
+      stage,
+      bookSetup: JSON.stringify(request.bookSetup),
+      categoryHierarchy: JSON.stringify(request.categoryHierarchy),
+      previousOutputReference: previousOutputId ?? 'none',
+      stageContract: this.stageContract(stage),
+    }).prompt;
     return this.parseProviderJson(await this.callProvider(prompt, stage, (request.retryCount ?? 0) + 1), stage);
   }
 
   private async generateChapterJson(request: GenerationRequest, chapter: ChapterPlan): Promise<GenerationJson> {
-    const prompt = [
-      'Return valid JSON only. Do not include markdown.',
-      'Write one chapter for the configured book. Preserve factual meaning, hierarchy, and author setup.',
-      `Book setup: ${JSON.stringify(request.bookSetup)}.`,
-      `Chapter: ${JSON.stringify(chapter)}.`,
-      'JSON schema: {"chapterNumber":number,"title":string,"content":string,"wordCount":number,"sections":[{"title":string,"content":string}]}',
-    ].join('\n');
+    const prompt = this.prompts.render('generation.legacy.chapter', {
+      bookSetup: JSON.stringify(request.bookSetup),
+      chapter: JSON.stringify(chapter),
+    }).prompt;
     return this.parseProviderJson(await this.callProvider(prompt, GenerationRequestStage.WRITING, (request.retryCount ?? 0) + 1), GenerationRequestStage.WRITING);
   }
 

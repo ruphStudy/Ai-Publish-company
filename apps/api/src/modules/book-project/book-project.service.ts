@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import { randomUUID } from 'node:crypto';
 
 import {
   BookProjectQueryDto,
@@ -24,6 +25,9 @@ import { BookProjectStage, BookProjectStatus } from './entities/book-project.ent
 import { GenerationRequest, GenerationRequestStage, GenerationRequestStatus } from './entities/generation-request.entity';
 import { BackgroundJobService } from '../background-jobs/background-job.service';
 import { BookGenerationStage, BookGenerationStageStatus, BookGenerationUnitType, ChapterGenerationStatus, ChapterReviewStatus, GeneratedChapter } from './entities/book-generation-artifacts.entity';
+import { PublishingProfileRegistry } from './publishing-profile.registry';
+import { evaluateGenerationRetry, inferFailureClassification, retryChapterTotal } from './generation-retry-policy';
+import { generationRecoveryPresentation } from './generation-recovery-status';
 
 @Injectable()
 export class BookProjectService {
@@ -33,6 +37,7 @@ export class BookProjectService {
     private readonly validator: BookProjectValidator,
     private readonly mapper: BookProjectMapper,
     private readonly backgroundJobs: BackgroundJobService,
+    private readonly publishingProfiles: PublishingProfileRegistry,
     @InjectModel(GenerationRequest.name)
     private readonly generationRequestModel: Model<GenerationRequest>,
     @InjectModel(GeneratedChapter.name)
@@ -92,6 +97,7 @@ export class BookProjectService {
         targetMarket: 'US',
         targetAudience: dto.bookSetup.targetAudience,
         writingStyle: dto.bookSetup.writingStyle,
+        publishingProfile: this.publishingProfiles.get(dto.categoryHierarchy.map((item) => item.name).join(' ')).key,
         status: BookProjectStatus.DRAFT,
         currentStage: BookProjectStage.PROJECT_CREATED,
         progress: 0,
@@ -217,7 +223,7 @@ export class BookProjectService {
       GenerationRequestStage.OUTLINE,
       GenerationRequestStage.CHAPTER_PLANNING,
     ];
-    const [completedPlanningStages, reviewedChapters] = request
+    const [completedPlanningStages, reviewedChapters, currentChapterRecord, lastDurableStage] = request
       ? await Promise.all([
           this.generationStageModel
             .find({
@@ -234,8 +240,10 @@ export class BookProjectService {
             reviewStatus: ChapterReviewStatus.PASSED,
             isDeleted: { $ne: true },
           }),
+          this.generatedChapterModel.findOne({ generationRequestId: request._id, isDeleted: { $ne: true } }).sort({ updatedAt: -1 }).lean(),
+          this.generationStageModel.findOne({ generationRequestId: request._id, status: BookGenerationStageStatus.COMPLETED }).sort({ sequence: -1, completedAt: -1 }).lean(),
         ])
-      : [[], 0];
+      : [[], 0, null, null];
     const completedPlanningStepSet = new Set(completedPlanningStages.map((stage) => stage.stage));
     const completedPlanningSteps = planningStages.filter((stage) => completedPlanningStepSet.has(stage)).length;
     const chapterPlanningComplete = completedPlanningStepSet.has(GenerationRequestStage.CHAPTER_PLANNING);
@@ -250,12 +258,47 @@ export class BookProjectService {
     const planningStep = Math.min(completedPlanningSteps + 1, planningStages.length);
     const planningActivity = chapterPlanningComplete ? planningActivities.at(-1) : planningActivities[planningStep - 1];
 
-    const friendlyActivity = this.friendlyActivity(request?.currentStage, request?.status, project.status);
+    const recovery = generationRecoveryPresentation(request?.recoveryState, request?.status);
+    const friendlyActivity = recovery.activity ?? this.friendlyActivity(request?.currentStage, request?.status, project.status);
     const metadata = request?.orchestrationMetadata && typeof request.orchestrationMetadata === 'object' ? request.orchestrationMetadata as Record<string, unknown> : {};
     const currentChapterTitle = typeof metadata.currentChapterTitle === 'string' ? metadata.currentChapterTitle : null;
+    const writingSubstage = typeof metadata.currentWritingSubstage === 'string' ? metadata.currentWritingSubstage : null;
     const qualityStatus = typeof metadata.qualityStatus === 'string' ? metadata.qualityStatus : null;
     const reviewReady = metadata.reviewReady === true || project.status === BookProjectStatus.REVIEW_READY;
-    const retryEligible = this.retryEligible(project.status, request);
+    const failureClassification = request && (request.failureClassification || request.lastError)
+      ? inferFailureClassification(request.failureClassification, request.lastError)
+      : null;
+    const recoveryState = recovery.recoveryState;
+    const lastDurableCheckpoint = lastDurableStage ? { stage: lastDurableStage.stage, completedAt: lastDurableStage.completedAt, outputReferenceId: lastDurableStage.outputReferenceId } : null;
+    const reviewAttempt = Number(currentChapterRecord?.selfReviewAttemptCount ?? 0);
+    const revisionAttempt = Number(currentChapterRecord?.revisionAttemptCount ?? 0);
+    const regenerationAttempt = Number(currentChapterRecord?.regenerationAttemptCount ?? 0);
+    const currentChapter = currentChapterTitle ?? currentChapterRecord?.title ?? null;
+    const lastActivityAt = currentChapterRecord?.updatedAt ?? request?.heartbeatAt ?? request?.updatedAt ?? project.updatedAt;
+    const isTestLimited = request?.isTestLimited === true;
+    const maxChaptersLimit = isTestLimited ? request?.maxChaptersLimit ?? null : null;
+    const retryDecision = request
+      ? evaluateGenerationRetry({
+          bookStatus: project.status,
+          requestStatus: request.status,
+          failureClassification,
+          lastError: request.lastError,
+          currentStage: request.currentStage,
+          failedStage: request.failedStage,
+          activeExecutionId: request.activeExecutionId,
+          activeJobId: request.activeJobId,
+          retryExecutionCount: request.retryExecutionCount,
+          executionTerminal: request.executionTerminal,
+          maxRetryExecutions: this.maxAuthorRetryExecutions(),
+          hasDurableCheckpoint: Boolean(lastDurableStage || request.lastDurableCheckpoint),
+          hasCompletedPlanning: chapterPlanningComplete,
+          hasRecoverableChapterState: Boolean(currentChapterRecord || reviewedChapters),
+          structuredRepairAttempts: Number(currentChapterRecord?.structuredRepairAttemptCount ?? 0),
+          maxStructuredRepairAttempts: Number(process.env.BOOK_STRUCTURED_REPAIR_MAX_ATTEMPTS ?? 2),
+          isDeleted: request.isDeleted,
+        })
+      : { retryable: false, retryReason: 'Generation request not found.', alreadyActive: false };
+    const retryEligible = retryDecision.retryable && !retryDecision.alreadyActive;
     const developmentError = process.env.NODE_ENV === 'production' || !request
       ? null
       : {
@@ -275,6 +318,8 @@ export class BookProjectService {
       qualityStatus,
       reviewReady,
       retryEligible,
+      retryable: retryEligible,
+      retryReason: retryDecision.retryReason,
       developmentError,
       safeStatus: {
         bookId: project.id,
@@ -285,6 +330,18 @@ export class BookProjectService {
         friendlyActivity,
         currentActivity: friendlyActivity,
         currentChapterTitle,
+        writingSubstage,
+        currentChapter,
+        providerRetryCount: request?.providerRetryCount ?? request?.retryCount ?? 0,
+        reviewAttempt,
+        revisionAttempt,
+        regenerationAttempt,
+        recoveryState,
+        lastActivityAt,
+        lastDurableCheckpoint,
+        failureClassification,
+        isTestLimited,
+        maxChaptersLimit,
         qualityStatus,
         reviewReady,
         totalChapters: request?.totalChapters ?? 0,
@@ -297,6 +354,8 @@ export class BookProjectService {
         startedAt: request?.startedAt ?? null,
         updatedAt: request?.updatedAt ?? project.updatedAt,
         retryEligible,
+        retryable: retryEligible,
+        retryReason: retryDecision.retryReason,
         nextRetryAt: request?.nextRetryAt ?? null,
       },
       book: project,
@@ -311,7 +370,13 @@ export class BookProjectService {
             progress: request.progress,
             totalChapters: request.totalChapters,
             completedChapters: reviewedChapters,
+            isTestLimited,
+            maxChaptersLimit,
             retryCount: request.retryCount,
+            retryExecutionCount: request.retryExecutionCount ?? 0,
+            executionTerminal: request.executionTerminal ?? false,
+            retryable: retryEligible,
+            retryReason: retryDecision.retryReason,
             lastError: this.safeGenerationError(request),
             failedStage: process.env.NODE_ENV === 'production' ? null : request.failedStage,
             startedAt: request.startedAt,
@@ -332,13 +397,22 @@ export class BookProjectService {
       planningActivity,
       chapterPlanningComplete,
       retryCount: request?.retryCount ?? 0,
+      retryExecutionCount: request?.retryExecutionCount ?? 0,
       currentActivity: friendlyActivity,
       currentChapterTitle,
-      qualityStatus,
-      reviewReady,
-      retryEligible,
+      writingSubstage,
+      currentChapter,
+      providerRetryCount: request?.providerRetryCount ?? request?.retryCount ?? 0,
+      reviewAttempt,
+      revisionAttempt,
+      regenerationAttempt,
+      recoveryState,
+      lastActivityAt,
+      lastDurableCheckpoint,
+      failureClassification,
+      isTestLimited,
+      maxChaptersLimit,
       nextRetryAt: request?.nextRetryAt ?? null,
-      developmentError,
       lastError: request ? this.safeGenerationError(request) : null,
       failedStage: process.env.NODE_ENV === 'production' ? null : request?.failedStage ?? null,
       startedAt: request?.startedAt ?? null,
@@ -351,42 +425,71 @@ export class BookProjectService {
     const project = await this.findOne(projectId, user);
     const request = await this.generationRequestModel.findOne({ projectId: new Types.ObjectId(projectId) }).sort({ createdAt: -1 });
     if (!request) throw new NotFoundException('Generation request not found');
-    if (!this.retryEligible(project.status, request)) throw new ConflictException('Generation is not retryable');
-    if (request.activeExecutionId || request.activeJobId) throw new ConflictException('Generation is already active');
 
     const generationRequestId = request._id as Types.ObjectId;
-    const completedChapters = await this.generatedChapterModel.countDocuments({
-      generationRequestId,
-      generationStatus: ChapterGenerationStatus.REVIEWED,
-      reviewStatus: ChapterReviewStatus.PASSED,
-      isDeleted: { $ne: true },
-    }).exec();
-    const totalChapters = Math.max(request.totalChapters ?? 0, completedChapters);
+    const [completedChapters, lastDurableStage, chapterPlanningStage, currentChapterRecord] = await Promise.all([
+      this.generatedChapterModel.countDocuments({
+        generationRequestId,
+        generationStatus: ChapterGenerationStatus.REVIEWED,
+        reviewStatus: ChapterReviewStatus.PASSED,
+        isDeleted: { $ne: true },
+      }).exec(),
+      this.generationStageModel.findOne({ generationRequestId, status: BookGenerationStageStatus.COMPLETED }).sort({ sequence: -1, completedAt: -1 }).lean(),
+      this.generationStageModel.findOne({ generationRequestId, stage: GenerationRequestStage.CHAPTER_PLANNING, status: BookGenerationStageStatus.COMPLETED }).lean(),
+      this.generatedChapterModel.findOne({ generationRequestId, isDeleted: { $ne: true } }).sort({ updatedAt: -1 }).lean(),
+    ]);
+    const retryDecision = evaluateGenerationRetry({
+      bookStatus: project.status,
+      requestStatus: request.status,
+      failureClassification: request.failureClassification,
+      lastError: request.lastError,
+      currentStage: request.currentStage,
+      failedStage: request.failedStage,
+      activeExecutionId: request.activeExecutionId,
+      activeJobId: request.activeJobId,
+      retryExecutionCount: request.retryExecutionCount,
+      executionTerminal: request.executionTerminal,
+      maxRetryExecutions: this.maxAuthorRetryExecutions(),
+      hasDurableCheckpoint: Boolean(lastDurableStage || request.lastDurableCheckpoint),
+      hasCompletedPlanning: Boolean(chapterPlanningStage),
+      hasRecoverableChapterState: Boolean(currentChapterRecord || completedChapters),
+      structuredRepairAttempts: Number(currentChapterRecord?.structuredRepairAttemptCount ?? 0),
+      maxStructuredRepairAttempts: Number(process.env.BOOK_STRUCTURED_REPAIR_MAX_ATTEMPTS ?? 2),
+      isDeleted: request.isDeleted,
+    });
+    if (retryDecision.alreadyActive) return this.activeRetryResponse(project.id, request, completedChapters);
+    if (!retryDecision.retryable) throw new ConflictException(retryDecision.retryReason);
+
+    const totalChapters = retryChapterTotal({
+      totalChapters: request.totalChapters,
+      completedChapters,
+      isTestLimited: request.isTestLimited,
+      maxChaptersLimit: request.maxChaptersLimit,
+    });
     const resumedFrom = this.retryStage(request, completedChapters, totalChapters);
     const progress = Math.max(request.progress ?? project.progress ?? 0, completedChapters && totalChapters ? Math.round(55 + (completedChapters / totalChapters) * 30) : 0);
     const queuedAt = new Date();
-    await this.generationStageModel.updateMany(
+    const retryExecutionCount = Number(request.retryExecutionCount ?? 0) + 1;
+    const claimId = `retry-claim:${randomUUID()}`;
+    const priorFailure = {
+      classification: inferFailureClassification(request.failureClassification, request.lastError),
+      error: request.lastError,
+      failedStage: request.failedStage,
+      executionTerminal: request.executionTerminal ?? true,
+      retryCount: request.retryCount ?? 0,
+      occurredAt: request.updatedAt ?? queuedAt,
+    };
+    const retryCountMatch = request.retryExecutionCount
+      ? { retryExecutionCount: request.retryExecutionCount }
+      : { $or: [{ retryExecutionCount: 0 }, { retryExecutionCount: { $exists: false } }] };
+    const claim = await this.generationRequestModel.updateOne(
       {
-        generationRequestId,
-        status: { $in: [BookGenerationStageStatus.FAILED_FINAL, BookGenerationStageStatus.FAILED_RETRYABLE, BookGenerationStageStatus.RETRY_PENDING, BookGenerationStageStatus.FAILED] },
+        _id: generationRequestId,
+        activeExecutionId: null,
+        activeJobId: null,
+        status: request.status,
+        ...retryCountMatch,
       },
-      { $set: { status: BookGenerationStageStatus.RETRY_PENDING, nextRetryAt: queuedAt, heartbeatAt: queuedAt } },
-    ).exec();
-    const execution = await this.backgroundJobs.trigger(
-      {
-        jobKey: this.retryJobKey(resumedFrom),
-        payload: { bookId: project.id, generationRequestId: String(generationRequestId) },
-        projectId: project.id,
-        providerKey: 'openai',
-        entityType: 'book-generation-retry',
-        entityId: String(generationRequestId),
-        idempotencyKey: `book-generation-retry:${generationRequestId}:${request.retryCount + 1}:${resumedFrom}`,
-      },
-      user.id,
-    );
-
-    const retryUpdate = await this.generationRequestModel.updateOne(
-      { _id: generationRequestId, activeExecutionId: null, activeJobId: null },
       {
         $set: {
           status: GenerationRequestStatus.QUEUED,
@@ -394,23 +497,74 @@ export class BookProjectService {
           progress,
           totalChapters,
           completedChapters,
-          activeExecutionId: execution?.executionId ?? null,
-          activeJobId: execution?.executionId ?? null,
+          activeExecutionId: claimId,
+          activeJobId: claimId,
+          recoveryState: 'RETRY_QUEUED',
+          executionTerminal: false,
+          generationRetryable: false,
+          failureClassification: null,
           failedStage: null,
           lastError: null,
           nextRetryAt: null,
-          heartbeatAt: new Date(),
-          orchestrationMetadata: {
-            ...(request.orchestrationMetadata ?? {}),
-            currentActivity: 'Resuming your book from the last completed step',
-            retryQueuedAt: queuedAt.toISOString(),
-            retryExecutionId: execution?.executionId ?? null,
-            resumedFrom,
-          },
+          heartbeatAt: queuedAt,
+          retryCount: 0,
+          retryExecutionCount,
         },
+        $push: { errorHistory: priorFailure },
       },
     ).exec();
-    if (retryUpdate.matchedCount !== 1) throw new ConflictException('Generation retry is already active');
+    if (claim.modifiedCount !== 1) {
+      const active = await this.generationRequestModel.findById(generationRequestId);
+      if (active && (active.activeExecutionId || active.activeJobId || [GenerationRequestStatus.QUEUED, GenerationRequestStatus.RUNNING].includes(active.status))) {
+        return this.activeRetryResponse(project.id, active, completedChapters);
+      }
+      throw new ConflictException('Generation retry state changed; refresh and try again.');
+    }
+
+    let execution: Awaited<ReturnType<BackgroundJobService['trigger']>>;
+    try {
+      await this.generationStageModel.updateMany(
+        {
+          generationRequestId,
+          status: { $in: [BookGenerationStageStatus.FAILED_FINAL, BookGenerationStageStatus.FAILED_RETRYABLE, BookGenerationStageStatus.RETRY_PENDING, BookGenerationStageStatus.FAILED] },
+        },
+        { $set: { status: BookGenerationStageStatus.RETRY_PENDING, nextRetryAt: queuedAt, heartbeatAt: queuedAt } },
+      ).exec();
+      execution = await this.backgroundJobs.trigger(
+        {
+          jobKey: this.retryJobKey(resumedFrom),
+          payload: { bookId: project.id, generationRequestId: String(generationRequestId) },
+          projectId: project.id,
+          providerKey: 'openai',
+          entityType: 'book-generation-retry',
+          entityId: String(generationRequestId),
+          idempotencyKey: `book-generation-resume:${generationRequestId}:${retryExecutionCount}`,
+        },
+        user.id,
+      );
+      await this.generationRequestModel.updateOne(
+        { _id: generationRequestId, activeExecutionId: claimId, activeJobId: claimId },
+        {
+          $set: {
+            activeExecutionId: execution?.executionId ?? claimId,
+            activeJobId: execution?.executionId ?? claimId,
+            orchestrationMetadata: {
+              ...(request.orchestrationMetadata ?? {}),
+              currentActivity: 'Resuming your book from the last completed step',
+              retryQueuedAt: queuedAt.toISOString(),
+              retryExecutionId: execution?.executionId ?? null,
+              resumedFrom,
+            },
+          },
+        },
+      ).exec();
+    } catch (error) {
+      await this.generationRequestModel.updateOne(
+        { _id: generationRequestId, activeExecutionId: claimId },
+        { $set: { status: request.status, activeExecutionId: null, activeJobId: null, recoveryState: request.recoveryState, executionTerminal: request.executionTerminal, generationRetryable: true, failureClassification: priorFailure.classification, failedStage: request.failedStage, lastError: request.lastError } },
+      ).exec();
+      throw error;
+    }
     await this.repository.update(
       project.id,
       { status: BookProjectStatus.GENERATING, currentStage: this.bookStageForRetry(resumedFrom), progress } as UpdateBookProjectDto,
@@ -426,6 +580,8 @@ export class BookProjectService {
       completedChapters,
       resumedFrom,
       queuedAt,
+      retryExecutionCount,
+      retryable: false,
     };
   }
 
@@ -447,13 +603,26 @@ export class BookProjectService {
     return 'Preparing AI generation';
   }
 
-  private retryEligible(projectStatus: string, request?: { status: GenerationRequestStatus | string; retryCount?: number; activeExecutionId?: string | null; activeJobId?: string | null; currentStage?: GenerationRequestStage | string } | null): boolean {
-    if (!request) return false;
-    if (request.status === GenerationRequestStatus.CANCELLED) return false;
-    if (request.activeExecutionId || request.activeJobId) return false;
-    const maxRetries = Number(process.env.BOOK_AUTHOR_GENERATION_MAX_RETRIES ?? 6);
-    if ((request.retryCount ?? 0) >= maxRetries) return false;
-    return projectStatus === BookProjectStatus.GENERATION_FAILED || [GenerationRequestStatus.DEAD_LETTERED, GenerationRequestStatus.RETRY_PENDING].includes(request.status);
+  private maxAuthorRetryExecutions(): number {
+    const configured = Number(process.env.BOOK_AUTHOR_GENERATION_MAX_RETRIES ?? 6);
+    return Number.isInteger(configured) && configured > 0 ? configured : 6;
+  }
+
+  private activeRetryResponse(projectId: string, request: GenerationRequest, completedChapters: number) {
+    return {
+      bookId: projectId,
+      generationRequestId: String(request._id),
+      status: request.status,
+      progress: request.progress,
+      totalChapters: request.totalChapters,
+      completedChapters,
+      resumedFrom: request.currentStage,
+      queuedAt: request.heartbeatAt ?? request.updatedAt,
+      retryExecutionCount: request.retryExecutionCount ?? 0,
+      retryable: false,
+      alreadyActive: true,
+      executionId: request.activeExecutionId ?? request.activeJobId,
+    };
   }
 
   private retryStage(request: GenerationRequest, completedChapters: number, totalChapters: number): GenerationRequestStage {
@@ -476,7 +645,7 @@ export class BookProjectService {
   }
 
   private safeGenerationError(request: { status: GenerationRequestStatus | string; lastError?: string | null }): string | null {
-    if (![GenerationRequestStatus.DEAD_LETTERED, GenerationRequestStatus.RETRY_PENDING].includes(request.status)) return null;
+    if (![GenerationRequestStatus.DEAD_LETTERED, GenerationRequestStatus.RETRY_PENDING, GenerationRequestStatus.FAILED_RECOVERABLE, GenerationRequestStatus.FAILED_NON_RECOVERABLE].includes(request.status as GenerationRequestStatus)) return null;
     return process.env.NODE_ENV === 'production' ? 'Book generation could not be completed.' : this.safeErrorSummary(request.lastError);
   }
 
@@ -488,7 +657,7 @@ export class BookProjectService {
   private safeErrorCode(error?: string | null): string | null {
     if (!error) return null;
     const upper = error.toUpperCase();
-    for (const code of ['PROVIDER_TIMEOUT', 'PROVIDER_NETWORK_TRANSIENT', 'PROVIDER_QUOTA_EXCEEDED', 'PROVIDER_RATE_LIMITED', 'PROVIDER_REQUEST_FAILED', 'WRITING_STAGE_TIMEOUT', 'FINALIZATION_STAGE_TIMEOUT', 'JOB_LOCK_LOST', 'JOB_STALLED', 'VALIDATION_FAILED', 'USER_CANCELLED']) {
+    for (const code of ['STRUCTURED_CHAPTER_VALIDATION_FAILED', 'STRUCTURED_REPAIR_LOOP_DETECTED', 'CHAPTER_STATE_TRANSITION_ERROR', 'CHAPTER_REVIEW_LOOP_DETECTED', 'CHAPTER_REVIEW_MALFORMED_RESPONSE', 'CHAPTER_QUALITY_THRESHOLD_NOT_MET', 'CHAPTER_REVIEW_RETRY_LIMIT_EXHAUSTED', 'PROVIDER_TIMEOUT', 'PROVIDER_NETWORK_TRANSIENT', 'PROVIDER_QUOTA_EXCEEDED', 'PROVIDER_RATE_LIMITED', 'PROVIDER_REQUEST_FAILED', 'WRITING_STAGE_TIMEOUT', 'FINALIZATION_STAGE_TIMEOUT', 'JOB_LOCK_LOST', 'JOB_STALLED', 'VALIDATION_FAILED', 'USER_CANCELLED']) {
       if (upper.includes(code)) return code;
     }
     if (upper.includes('LOCK')) return 'JOB_LOCK_LOST';

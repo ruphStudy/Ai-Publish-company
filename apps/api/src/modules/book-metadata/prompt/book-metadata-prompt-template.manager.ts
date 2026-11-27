@@ -1,39 +1,16 @@
 import { Injectable } from '@nestjs/common';
+import { PromptRegistryService } from '../../../core/ai/prompt-registry/prompt-registry.service';
 import { bookMetadataConfig } from '../config/book-metadata.config';
 
 @Injectable()
 export class BookMetadataPromptTemplateManager {
+  constructor(private readonly registry: PromptRegistryService) {}
+
   getVersion(): string {
-    return bookMetadataConfig.generation.promptVersion;
+    return this.registry.getPrompt('book-metadata.instructions', bookMetadataConfig.generation.promptVersion).version;
   }
 
   getInstructions(): string {
-    return `Generate publishing-ready metadata. Return valid JSON only using this exact structure:
-{
-  "title": "string",
-  "subtitle": "string",
-  "shortDescription": "string",
-  "longDescription": "string",
-  "seoDescription": "string",
-  "amazonDescription": "string",
-  "googleDescription": "string",
-  "draft2digitalDescription": "string",
-  "keywords": ["string"],
-  "backendKeywords": ["string"],
-  "bisacCategories": ["string"],
-  "amazonCategories": ["string"],
-  "googleCategories": ["string"],
-  "language": "string",
-  "readingLevel": "string",
-  "ageGroup": "string",
-  "edition": "string",
-  "authorName": "string",
-  "authorBiography": "string",
-  "publisherName": "string",
-  "copyrightText": "string",
-  "isbn": "string",
-  "confidenceScore": 0,
-  "publishingRecommendations": ["string"]
-}`;
+    return this.registry.render('book-metadata.instructions', {}, bookMetadataConfig.generation.promptVersion).prompt;
   }
 }

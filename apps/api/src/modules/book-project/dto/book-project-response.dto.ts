@@ -2,6 +2,7 @@ import type {
   BookProjectStage,
   BookProjectStatus,
 } from '../entities/book-project.entity';
+import type { PublishingProfileKey } from '../structured-content.types';
 
 export class BookProjectResponseDto {
   id: string;
@@ -17,6 +18,7 @@ export class BookProjectResponseDto {
   targetMarket: string;
   targetAudience: string | null;
   writingStyle: string | null;
+  publishingProfile: PublishingProfileKey;
   tone: string | null;
   objective: string | null;
   estimatedWordCount: number | null;

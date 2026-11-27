@@ -59,7 +59,7 @@ export async function withMongoPersistenceRetry<T>(
   options: MongoPersistenceRetryOptions = {},
 ): Promise<T> {
   const maxAttempts = Math.min(Math.max(options.maxAttempts ?? 3, 1), 3);
-  const baseDelayMs = Math.max(options.baseDelayMs ?? 50, 0);
+  const baseDelayMs = Math.max(options.baseDelayMs ?? 250, 0);
   const jitterRatio = Math.min(Math.max(options.jitterRatio ?? 0.2, 0), 1);
   const random = options.random ?? Math.random;
 
@@ -69,7 +69,8 @@ export async function withMongoPersistenceRetry<T>(
     } catch (error) {
       if (!isTransientMongoError(error) || attempt >= maxAttempts) throw error;
       options.onRetry?.(error, attempt, context);
-      const exponentialDelay = baseDelayMs * (2 ** (attempt - 1));
+      const retryDelays = [baseDelayMs, baseDelayMs * 3, baseDelayMs * 6];
+      const exponentialDelay = retryDelays[attempt - 1] ?? retryDelays.at(-1) ?? baseDelayMs;
       const jitter = exponentialDelay * jitterRatio * ((random() * 2) - 1);
       await new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, Math.round(exponentialDelay + jitter))));
     }

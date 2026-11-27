@@ -22,7 +22,7 @@ export default defineConfig({
     },
   },
   server: {
-    port: 5173,
+    port: 5172,
   },
   preview: {
     port: 4173,

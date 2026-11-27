@@ -125,7 +125,7 @@ Tests: 3 passed, 3 total
    ```
 4. Login with the seeded safe admin account.
 5. Open:
-   `http://localhost:5173/generation/<projectId>`
+   `http://localhost:5172/generation/<projectId>`
 6. Use test project:
    - Title: `Passive Income with AI`
    - Subtitle: `A Practical Guide to Building Automated Income Streams`

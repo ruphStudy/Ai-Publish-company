@@ -61,7 +61,7 @@ services:
       target: builder
     container_name: ai-publishing-api-dev
     ports:
-      - '3000:3000'
+      - '3001:3001'
     volumes:
       - ./apps/api/src:/app/apps/api/src
       - ./packages:/app/packages
@@ -92,7 +92,7 @@ services:
       dockerfile: Dockerfile.web.dev
     container_name: ai-publishing-web-dev
     ports:
-      - '5173:5173'
+      - '5172:5172'
     volumes:
       - ./apps/web/src:/app/apps/web/src
       - ./apps/web/index.html:/app/apps/web/index.html
@@ -100,7 +100,7 @@ services:
       - /app/node_modules
       - /app/apps/web/node_modules
     environment:
-      VITE_API_BASE_URL: http://localhost:3000
+      VITE_API_BASE_URL: http://localhost:3001
     command: pnpm --filter @ai-publishing/web dev
     depends_on:
       - api

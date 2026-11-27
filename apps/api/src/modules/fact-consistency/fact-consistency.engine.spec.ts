@@ -1,4 +1,5 @@
 import { FactConsistencyCategory } from './entities/fact-consistency.entity';
+import { PromptRegistryService } from '../../core/ai/prompt-registry/prompt-registry.service';
 import { FactConsistencyEngine } from './fact-consistency.engine';
 import { ClaimExtractionStrategy } from './strategies/claim-extraction.strategy';
 import { DeterministicConsistencyStrategy } from './strategies/deterministic-consistency.strategy';
@@ -6,7 +7,7 @@ import { SupportConsistencyStrategy } from './strategies/support-consistency.str
 
 describe('FactConsistencyEngine', () => {
   const providers = { getOpenAi: jest.fn() };
-  const engine = new FactConsistencyEngine(new ClaimExtractionStrategy(), new DeterministicConsistencyStrategy(), new SupportConsistencyStrategy(), providers as never);
+  const engine = new FactConsistencyEngine(new ClaimExtractionStrategy(), new DeterministicConsistencyStrategy(), new SupportConsistencyStrategy(), providers as never, new PromptRegistryService());
   afterEach(() => { delete process.env.FACT_CONSISTENCY_AI_ASSISTED; jest.clearAllMocks(); });
   it('detects numeric conflicts across chapters without external verification', async () => {
     const result = await engine.analyze({ content: 'Revenue is 20 percent. Revenue is 30 percent.', segments: [{ location: 'chapter:1', chapterId: '1', text: 'Revenue is 20 percent.' }, { location: 'chapter:2', chapterId: '2', text: 'Revenue is 30 percent.' }] });

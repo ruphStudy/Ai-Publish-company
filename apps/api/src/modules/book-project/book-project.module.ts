@@ -93,6 +93,10 @@ import { BookFinalizationPromptBuilder } from './book-finalization-prompt.builde
 import { BookFinalizationRepository } from './book-finalization.repository';
 import { BookReviewReaderService } from './book-review-reader.service';
 import { BookGenerationRecoveryService } from './book-generation-recovery.service';
+import { PublishingProfileRegistry } from './publishing-profile.registry';
+import { ReaderExperiencePlannerService } from './reader-experience-planner.service';
+import { StructuredChapterQualityService } from './structured-chapter-quality.service';
+import { StructuredChapterValidator } from './structured-chapter.validator';
 
 @Module({
   imports: [
@@ -150,6 +154,10 @@ import { BookGenerationRecoveryService } from './book-generation-recovery.servic
     BookWritingAiProvider,
     BookWritingPromptBuilder,
     BookWritingRepository,
+    PublishingProfileRegistry,
+    ReaderExperiencePlannerService,
+    StructuredChapterQualityService,
+    StructuredChapterValidator,
     BookChapterGenerationService,
     BookWritingOrchestrator,
     BookWritingJobHandler,

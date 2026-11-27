@@ -73,22 +73,22 @@ export class CoverPromptEngine {
         prompt: frontCoverPrompt,
       },
       stableDiffusion: {
-        prompt: `${frontCoverPrompt}, highly detailed, professional book cover`,
+        prompt: this.promptBuilder.buildProviderPrompt('stable_diffusion', frontCoverPrompt),
       },
       flux: {
-        prompt: `${frontCoverPrompt}, premium authorial composition`,
+        prompt: this.promptBuilder.buildProviderPrompt('flux', frontCoverPrompt),
       },
       midjourney: {
-        prompt: `${frontCoverPrompt} --ar 2:3 --stylize 250`,
+        prompt: this.promptBuilder.buildProviderPrompt('midjourney', frontCoverPrompt),
       },
       ideogram: {
-        prompt: `${frontCoverPrompt}, typography-safe composition`,
+        prompt: this.promptBuilder.buildProviderPrompt('ideogram', frontCoverPrompt),
       },
       leonardo: {
-        prompt: `${frontCoverPrompt}, publishing quality cover art`,
+        prompt: this.promptBuilder.buildProviderPrompt('leonardo', frontCoverPrompt),
       },
       recraft: {
-        prompt: `${frontCoverPrompt}, clean vector-authorial finish`,
+        prompt: this.promptBuilder.buildProviderPrompt('recraft', frontCoverPrompt),
       },
     };
   }

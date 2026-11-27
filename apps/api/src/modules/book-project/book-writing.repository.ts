@@ -12,6 +12,8 @@ import {
   KnowledgeBase,
   ResearchResult,
 } from './entities/book-generation-artifacts.entity';
+import { ChapterReviewDecision } from './chapter-review-decision';
+import { withMongoPersistenceRetry } from '../../core/platform/mongodb-persistence-retry';
 
 @Injectable()
 export class BookWritingRepository {
@@ -54,7 +56,7 @@ export class BookWritingRepository {
   }
 
   chapterForReview(generationRequestId: Types.ObjectId, chapterKey: string) {
-    return this.chapters.findOne({ generationRequestId, chapterKey, version: 1, generationStatus: { $in: [ChapterGenerationStatus.GENERATED, ChapterGenerationStatus.REVIEWING, ChapterGenerationStatus.RETRY_PENDING] }, content: { $ne: {} } }).lean().exec();
+    return this.chapters.findOne({ generationRequestId, chapterKey, version: 1, generationStatus: { $in: [ChapterGenerationStatus.GENERATING, ChapterGenerationStatus.GENERATED, ChapterGenerationStatus.REVIEWING, ChapterGenerationStatus.RETRY_PENDING] }, $or: [{ content: { $ne: {} } }, { pendingStructuredOutput: { $ne: null } }] }).lean().exec();
   }
 
   async previousReviewedChapter(generationRequestId: Types.ObjectId, chapterNumber: number) {
@@ -63,6 +65,17 @@ export class BookWritingRepository {
 
   countReviewed(generationRequestId: Types.ObjectId) {
     return this.chapters.countDocuments({ generationRequestId, generationStatus: ChapterGenerationStatus.REVIEWED, reviewStatus: ChapterReviewStatus.PASSED, isDeleted: { $ne: true } }).exec();
+  }
+
+  countReviewedChapters(generationRequestId: Types.ObjectId, chapterKeys: string[]) {
+    return this.chapters.countDocuments({ generationRequestId, chapterKey: { $in: chapterKeys }, generationStatus: ChapterGenerationStatus.REVIEWED, reviewStatus: ChapterReviewStatus.PASSED, isDeleted: { $ne: true } }).exec();
+  }
+
+  async saveReaderExperiencePlan(chapterPlanId: Types.ObjectId, readerExperiencePlan: Record<string, unknown>, publishingProfile: string) {
+    await this.chapterPlans.updateOne(
+      { _id: chapterPlanId },
+      { $set: { 'data.readerExperiencePlan': readerExperiencePlan, 'data.publishingProfile': publishingProfile } },
+    ).exec();
   }
 
   async markGenerating(input: { bookId: Types.ObjectId; generationRequestId: Types.ObjectId; chapterPlanId: Types.ObjectId; chapterKey: string; chapterNumber: number; title: string; provider: string; model: string }) {
@@ -78,6 +91,11 @@ export class BookWritingRepository {
           title: input.title,
           version: 1,
           retryCount: 0,
+          contentVersion: 1,
+          selfReviewAttemptCount: 0,
+          revisionAttemptCount: 0,
+          regenerationAttemptCount: 0,
+          structuredRepairAttemptCount: 0,
         },
         $set: {
           generationStatus: ChapterGenerationStatus.GENERATING,
@@ -91,18 +109,89 @@ export class BookWritingRepository {
     ).exec();
   }
 
-  async persistGenerated(input: { generationRequestId: Types.ObjectId; chapterKey: string; content: Record<string, unknown>; provider: string; model: string }) {
-    await this.chapters.updateOne(
+  async persistGenerated(input: {
+    generationRequestId: Types.ObjectId; chapterKey: string; content: Record<string, unknown>; provider: string; model: string;
+    contentVersion?: number; contentHash?: string; selfReviewAttemptCount?: number; revisionAttemptCount?: number; regenerationAttemptCount?: number; structuredRepairAttemptCount?: number;
+  }) {
+    const blocks = Array.isArray(input.content.contentBlocks) ? input.content.contentBlocks : [];
+    await this.mandatoryPersistence('chapter.persistGenerated', input.generationRequestId, () => this.chapters.updateOne(
       { generationRequestId: input.generationRequestId, chapterKey: input.chapterKey, version: 1 },
-      { $set: { content: input.content, provider: input.provider, model: input.model, generationStatus: ChapterGenerationStatus.GENERATED } },
-    ).exec();
+      { $set: {
+        content: input.content,
+        contentBlocks: blocks,
+        publishingProfile: input.content.publishingProfile,
+        structuredQualityScores: input.content.qualityScores,
+        provider: input.provider,
+        model: input.model,
+        generationStatus: ChapterGenerationStatus.GENERATED,
+        reviewStatus: ChapterReviewStatus.PENDING,
+        chapterWorkflowStage: 'SELF_REVIEW',
+        reviewDecision: null,
+        reviewScore: null,
+        ...(input.contentVersion !== undefined ? { contentVersion: input.contentVersion } : {}),
+        ...(input.contentHash !== undefined ? { contentHash: input.contentHash } : {}),
+        ...(input.selfReviewAttemptCount !== undefined ? { selfReviewAttemptCount: input.selfReviewAttemptCount } : {}),
+        ...(input.revisionAttemptCount !== undefined ? { revisionAttemptCount: input.revisionAttemptCount } : {}),
+        ...(input.regenerationAttemptCount !== undefined ? { regenerationAttemptCount: input.regenerationAttemptCount } : {}),
+        ...(input.structuredRepairAttemptCount !== undefined ? { structuredRepairAttemptCount: input.structuredRepairAttemptCount } : {}),
+      }, $unset: { pendingStructuredOutput: 1, structuredValidationErrors: 1, structuredRepairSourceStage: 1 } },
+    ).exec());
   }
 
-  async markReviewing(generationRequestId: Types.ObjectId, chapterKey: string) {
-    await this.chapters.updateOne(
+  async markReviewing(generationRequestId: Types.ObjectId, chapterKey: string, input?: { contentHash: string; contentVersion: number; selfReviewAttemptCount: number; revisionAttemptCount: number; regenerationAttemptCount: number }) {
+    await this.mandatoryPersistence('chapter.markReviewing', generationRequestId, () => this.chapters.updateOne(
       { generationRequestId, chapterKey, version: 1 },
-      { $set: { generationStatus: ChapterGenerationStatus.REVIEWING, reviewStatus: ChapterReviewStatus.PENDING } },
-    ).exec();
+      { $set: { generationStatus: ChapterGenerationStatus.REVIEWING, reviewStatus: ChapterReviewStatus.PENDING, chapterWorkflowStage: 'SELF_REVIEW', ...(input ?? {}) } },
+    ).exec());
+  }
+
+  async markStructuredRepair(generationRequestId: Types.ObjectId, chapterKey: string, repairAttempt: number, invalidOutputHash: string, invalidOutput: Record<string, unknown>, validationErrors: Array<Record<string, unknown>>, sourceStage: string) {
+    await this.mandatoryPersistence('chapter.markStructuredRepair', generationRequestId, () => this.chapters.updateOne(
+      { generationRequestId, chapterKey, version: 1 },
+      { $set: { structuredRepairAttemptCount: repairAttempt, lastInvalidStructuredHash: invalidOutputHash, chapterWorkflowStage: 'REPAIR', pendingStructuredOutput: invalidOutput, structuredValidationErrors: validationErrors, structuredRepairSourceStage: sourceStage } },
+    ).exec());
+  }
+
+  async markStructuredRepairFailed(generationRequestId: Types.ObjectId, chapterKey: string, invalidOutputHash: string, invalidOutput: Record<string, unknown>, validationErrors: Array<Record<string, unknown>>) {
+    await this.mandatoryPersistence('chapter.markStructuredRepairFailed', generationRequestId, () => this.chapters.updateOne(
+      { generationRequestId, chapterKey, version: 1 },
+      { $set: { lastInvalidStructuredHash: invalidOutputHash, chapterWorkflowStage: 'REPAIR_FAILED', pendingStructuredOutput: invalidOutput, structuredValidationErrors: validationErrors } },
+    ).exec());
+  }
+
+  async persistReviewTransition(input: {
+    generationRequestId: Types.ObjectId; chapterKey: string; decision: ChapterReviewDecision; score: number | null;
+    review: Record<string, unknown>; contentHash: string; contentVersion: number; selfReviewAttemptCount: number;
+    revisionAttemptCount: number; regenerationAttemptCount: number; nextAction: string;
+  }) {
+    const accepted = input.decision === ChapterReviewDecision.ACCEPT;
+    const now = new Date();
+    await this.mandatoryPersistence('chapter.persistReviewTransition', input.generationRequestId, () => this.chapters.updateOne(
+      { generationRequestId: input.generationRequestId, chapterKey: input.chapterKey, version: 1 },
+      {
+        $set: {
+          review: input.review,
+          reviewDecision: input.decision,
+          reviewScore: input.score,
+          reviewStatus: accepted ? ChapterReviewStatus.PASSED : input.decision === ChapterReviewDecision.FAIL ? ChapterReviewStatus.FAILED : ChapterReviewStatus.RECOVERABLE,
+          generationStatus: accepted ? ChapterGenerationStatus.REVIEWED : ChapterGenerationStatus.REVIEWING,
+          contentHash: input.contentHash,
+          contentVersion: input.contentVersion,
+          selfReviewAttemptCount: input.selfReviewAttemptCount,
+          revisionAttemptCount: input.revisionAttemptCount,
+          regenerationAttemptCount: input.regenerationAttemptCount,
+          chapterWorkflowStage: accepted ? 'COMPLETE' : input.nextAction,
+        },
+        $push: {
+          reviewHistory: {
+            decision: input.decision, score: input.score, feedback: input.review, contentHash: input.contentHash,
+            contentVersion: input.contentVersion, selfReviewAttempt: input.selfReviewAttemptCount,
+            revisionAttempt: input.revisionAttemptCount, regenerationAttempt: input.regenerationAttemptCount,
+            nextAction: input.nextAction, updatedAt: now,
+          },
+        },
+      },
+    ).exec());
   }
 
   async persistReviewed(input: { generationRequestId: Types.ObjectId; chapterKey: string; review: Record<string, unknown>; reviewStatus: ChapterReviewStatus }) {
@@ -141,5 +230,13 @@ export class BookWritingRepository {
       totalPlannedWordCount: data.totalPlannedWordCount,
       nodes: nodes.map((node) => this.pick(node as Record<string, unknown>, ['key', 'parentKey', 'level', 'order', 'title', 'purpose', 'summary', 'knowledgeKeys', 'researchReferenceIds', 'transitionIntent'])),
     };
+  }
+
+  private async mandatoryPersistence<T>(operation: string, generationRequestId: Types.ObjectId, action: () => Promise<T>) {
+    try {
+      return await withMongoPersistenceRetry({ operation, generationRequestId: String(generationRequestId), stage: 'WRITING' }, action);
+    } catch (error) {
+      throw new ServiceUnavailableException(`DATABASE_PERSISTENCE_FAILED: ${operation}: ${error instanceof Error ? error.message : 'unknown database error'}`);
+    }
   }
 }

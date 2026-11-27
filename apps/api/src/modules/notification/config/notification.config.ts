@@ -30,7 +30,7 @@ export const notificationDefaultPolicy: NotificationPolicy = {
   timeoutMs: 10_000,
   concurrency: 5,
   batchSize: 50,
-  baseApplicationUrl: 'http://localhost:5173',
+  baseApplicationUrl: 'http://localhost:5172',
   senderIdentity: 'APC Notifications',
   webhookSigningAlgorithm: 'HMAC-SHA256',
   webhookTimestampToleranceMs: 300_000,

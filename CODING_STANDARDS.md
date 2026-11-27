@@ -1067,7 +1067,7 @@ this.logger.debug({ message: 'Result found', result });
 // configuration.ts
 export default () => ({
   api: {
-    port: parseInt(process.env.API_PORT, 10) || 3000,
+    port: parseInt(process.env.API_PORT, 10) || 3001,
     nodeEnv: process.env.NODE_ENV || 'development',
   },
   database: {
@@ -1085,7 +1085,7 @@ export default () => ({
 // env.validation.ts
 export const validationSchema = Joi.object({
   NODE_ENV: Joi.string().valid('development', 'production', 'test').required(),
-  API_PORT: Joi.number().default(3000),
+  API_PORT: Joi.number().default(3001),
   DATABASE_URI: Joi.string().required(),
   JWT_SECRET: Joi.string().required(),
 });
@@ -1103,7 +1103,7 @@ export const validationSchema = Joi.object({
 ```bash
 # ✅ Good
 NODE_ENV=production
-API_PORT=3000
+API_PORT=3001
 DATABASE_URI=mongodb://localhost:27017/ai-publishing
 JWT_SECRET=your-secret-key
 JWT_EXPIRES_IN=1h
@@ -1112,7 +1112,7 @@ REDIS_PORT=6379
 
 # ❌ Bad
 nodeEnv=production
-port=3000
+port=3001
 db=mongodb://localhost
 secret=key
 ```
@@ -1130,7 +1130,7 @@ secret=key
 ```bash
 # .env.example
 NODE_ENV=development
-API_PORT=3000
+API_PORT=3001
 DATABASE_URI=mongodb://localhost:27017/ai-publishing
 JWT_SECRET=your-secret-key-change-in-production
 ```

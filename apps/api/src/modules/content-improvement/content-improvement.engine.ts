@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { AiProviderFactory } from '../../core/ai/ai-provider.factory';
+import { PromptRegistryService } from '../../core/ai/prompt-registry/prompt-registry.service';
 import { aiWritingConfig } from '../ai-writing/config/ai-writing.config';
 import { ImprovementMetrics, ImprovementMode, ImprovementScope } from './entities/content-improvement.entity';
 
@@ -22,12 +23,15 @@ export interface ImprovementExecutionResult extends StructuredImprovementRespons
 
 @Injectable()
 export class ContentImprovementEngine {
-  constructor(private readonly providers: AiProviderFactory) {}
+  constructor(private readonly providers: AiProviderFactory, private readonly prompts: PromptRegistryService) {}
 
   async improve(input: { content: string; scope: ImprovementScope; mode: ImprovementMode; issueIds: string[]; instruction?: string }): Promise<ImprovementExecutionResult> {
     const startedAt = Date.now();
     const response = await this.providers.getOpenAi().generate({
-      prompt: this.prompt(input),
+      prompt: this.prompts.render('content-improvement.improve', {
+        scope: input.scope.toLowerCase(), mode: input.mode.toLowerCase(), issueIds: JSON.stringify(input.issueIds),
+        instruction: input.instruction, content: input.content,
+      }).prompt,
       model: aiWritingConfig.openai.model,
       apiKey: aiWritingConfig.openai.apiKey,
       baseUrl: aiWritingConfig.openai.baseUrl,
@@ -53,7 +57,4 @@ export class ContentImprovementEngine {
     return ['grammarImprovement', 'readabilityImprovement', 'clarityImprovement', 'repetitionReduction', 'consistencyImprovement', 'overallEstimatedImprovement', 'issuesAddressedCount', 'unresolvedIssuesCount'].every((key) => typeof metrics[key] === 'number');
   }
 
-  private prompt(input: { content: string; scope: ImprovementScope; mode: ImprovementMode; issueIds: string[]; instruction?: string }): string {
-    return `Improve the following ${input.scope.toLowerCase()} in ${input.mode.toLowerCase()} mode. Preserve factual meaning, author intent, hierarchy, and Markdown. Return JSON only with improvedContent, summary, appliedIssueIds, unresolvedIssueIds, and metrics containing grammarImprovement, readabilityImprovement, clarityImprovement, repetitionReduction, consistencyImprovement, overallEstimatedImprovement, issuesAddressedCount, unresolvedIssuesCount. Applicable issue IDs: ${JSON.stringify(input.issueIds)}. Additional instruction: ${input.instruction ?? 'none'}. Content:\n${input.content}`;
-  }
 }

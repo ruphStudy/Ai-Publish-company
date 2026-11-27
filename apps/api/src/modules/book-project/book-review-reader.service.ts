@@ -62,6 +62,7 @@ export class BookReviewReaderService {
       subtitle: typeof strategyData.subtitle === 'string' ? strategyData.subtitle : book.subtitle,
       authorDisplayName: null,
       language: book.language,
+      publishingProfile: book.publishingProfile,
       categoryBreadcrumb: Array.isArray(book.metadata?.categoryHierarchy) ? book.metadata.categoryHierarchy : [],
       bookStatus: book.status,
       manuscriptVersion: manuscript.version,
@@ -75,6 +76,7 @@ export class BookReviewReaderService {
         chapterNumber: chapter.chapterNumber,
         title: chapter.title,
         actualWordCount: chapter.content?.actualWordCount ?? null,
+        structuredBlockCount: chapter.contentBlocks?.length ?? (Array.isArray(chapter.content?.contentBlocks) ? chapter.content.contentBlocks.length : 0),
       })),
       backMatterSummary: back.map((item) => this.navItem('back', item.artifactKey, item.data)),
       navigation,
@@ -98,7 +100,12 @@ export class BookReviewReaderService {
         order: chapter.chapterNumber,
         title: chapter.title,
         partTitle: plan?.data?.partOrSectionNumber ? `Part ${plan.data.partOrSectionNumber}` : null,
-        content: chapter.content,
+        content: {
+          ...chapter.content,
+          contentBlocks: chapter.contentBlocks?.length ? chapter.contentBlocks : chapter.content?.contentBlocks,
+          qualityScores: chapter.structuredQualityScores ?? chapter.content?.qualityScores,
+          publishingProfile: chapter.publishingProfile ?? chapter.content?.publishingProfile,
+        },
       };
     }
     const item = type === 'front'

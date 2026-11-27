@@ -48,12 +48,12 @@ make infra
 - **Console**: http://localhost:9001
 
 ### API (NestJS)
-- **Port**: 3000
+- **Port**: 3001
 - **Health Check**: /api/v1/health
 - **Production**: Multi-stage build, non-root user
 
 ### Web (React)
-- **Port**: 80 (production), 5173 (development)
+- **Port**: 80 (production), 5172 (development)
 - **Health Check**: Nginx status
 - **Production**: Nginx with caching, gzip, security headers
 

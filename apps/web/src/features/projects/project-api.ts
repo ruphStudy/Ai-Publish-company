@@ -10,6 +10,7 @@ export interface BookProject {
   niche?: string | null;
   microNiche?: string | null;
   language: string;
+  publishingProfile?: string;
   targetMarket: string;
   targetAudience?: string | null;
   writingStyle?: string | null;
@@ -95,6 +96,18 @@ export interface GenerationStatusResponse {
   friendlyActivity?: string;
   currentActivity?: string;
   currentChapterTitle?: string | null;
+  writingSubstage?: 'GENERATE' | 'SELF_REVIEW' | 'REVISION' | 'REPAIR' | 'PERSIST' | null;
+  currentChapter?: string | null;
+  providerRetryCount?: number;
+  reviewAttempt?: number;
+  revisionAttempt?: number;
+  regenerationAttempt?: number;
+  recoveryState?: string;
+  lastActivityAt?: string | null;
+  lastDurableCheckpoint?: { stage?: string; completedAt?: string | null; outputReferenceId?: string | null } | null;
+  failureClassification?: string | null;
+  isTestLimited?: boolean;
+  maxChaptersLimit?: number | null;
   qualityStatus?: string | null;
   reviewReady?: boolean;
   bookStatus?: string;
@@ -115,6 +128,9 @@ export interface GenerationStatusResponse {
   completedAt?: string | null;
   nextRetryAt?: string | null;
   retryEligible?: boolean;
+  retryable?: boolean;
+  retryReason?: string | null;
+  retryExecutionCount?: number;
   developmentError?: {
     errorCode?: string | null;
     errorSummary?: string | null;
@@ -133,6 +149,10 @@ export interface GenerationRetryResponse {
   completedChapters: number;
   resumedFrom: string;
   queuedAt: string;
+  retryExecutionCount?: number;
+  retryable?: boolean;
+  alreadyActive?: boolean;
+  executionId?: string | null;
 }
 
 export interface ReviewNavigationItem {
@@ -149,6 +169,7 @@ export interface BookReviewSummary {
   subtitle?: string | null;
   authorDisplayName?: string | null;
   language: string;
+  publishingProfile?: string;
   categoryBreadcrumb: Array<{ id?: string; name?: string; slug?: string }>;
   bookStatus: string;
   manuscriptVersion: number;
@@ -157,7 +178,7 @@ export interface BookReviewSummary {
   actualTotalWords: number;
   totalChapters: number;
   frontMatterSummary: ReviewNavigationItem[];
-  orderedChapterSummaries: Array<ReviewNavigationItem & { chapterNumber?: number; actualWordCount?: number | null }>;
+  orderedChapterSummaries: Array<ReviewNavigationItem & { chapterNumber?: number; actualWordCount?: number | null; structuredBlockCount?: number }>;
   backMatterSummary: ReviewNavigationItem[];
   navigation: ReviewNavigationItem[];
   createdAt: string;
@@ -170,7 +191,33 @@ export interface BookReviewItem {
   order: number;
   title: string;
   partTitle?: string | null;
-  content: Record<string, unknown>;
+  content: Record<string, unknown> & { contentBlocks?: StructuredContentBlock[] };
+}
+
+export type ContentBlockType = 'paragraph' | 'heading' | 'story' | 'quote' | 'key_takeaway' | 'tip' | 'warning' | 'example' | 'case_study' | 'checklist' | 'action_plan' | 'framework' | 'exercise' | 'reflection' | 'faq' | 'comparison' | 'tool_recommendation' | 'resource' | 'cross_reference' | 'expert_profile' | 'chapter_summary' | 'visual_placeholder';
+
+export interface StructuredContentBlock {
+  id: string;
+  type: ContentBlockType;
+  title?: string;
+  content?: string;
+  metadata: Record<string, unknown>;
+  order: number;
+  purpose: string;
+  audienceLevel: 'beginner' | 'intermediate' | 'advanced' | 'all';
+  visualIntent?: string;
+  sourceReferences?: string[];
+  qualityScore?: number;
+  quoteText?: string;
+  attribution?: string;
+  items?: unknown[];
+  questions?: unknown[];
+  columns?: unknown[];
+  rows?: unknown[];
+  steps?: unknown[];
+  components?: unknown[];
+  description?: string;
+  summaryItems?: unknown[];
 }
 
 export const projectQueryKeys = {

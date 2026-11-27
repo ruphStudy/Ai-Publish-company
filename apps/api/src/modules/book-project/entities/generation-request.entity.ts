@@ -8,6 +8,8 @@ export enum GenerationRequestStatus {
   RUNNING = 'RUNNING',
   COMPLETED = 'COMPLETED',
   RETRY_PENDING = 'RETRY_PENDING',
+  FAILED_RECOVERABLE = 'FAILED_RECOVERABLE',
+  FAILED_NON_RECOVERABLE = 'FAILED_NON_RECOVERABLE',
   DEAD_LETTERED = 'DEAD_LETTERED',
   CANCELLED = 'CANCELLED',
   DRAFT = 'DRAFT',
@@ -67,10 +69,55 @@ export class GenerationRequest extends Document {
   retryCount: number;
 
   @Prop({ type: Number, default: 0, min: 0 })
+  providerRetryCount: number;
+
+  @Prop({ type: String, default: 'NONE', index: true })
+  recoveryState: string;
+
+  @Prop({ type: String, default: null, index: true })
+  recoveryLockId: string | null;
+
+  @Prop({ type: Date, default: null, index: true })
+  recoveryLockExpiresAt: Date | null;
+
+  @Prop({ type: Number, default: 0, min: 0 })
+  recoveryAttemptCount: number;
+
+  @Prop({ type: String, default: null, index: true })
+  failureClassification: string | null;
+
+  @Prop({ type: Boolean, default: false, index: true })
+  executionTerminal: boolean;
+
+  @Prop({ type: Boolean, default: false, index: true })
+  generationRetryable: boolean;
+
+  @Prop({ type: Number, default: 0, min: 0 })
+  retryExecutionCount: number;
+
+  @Prop({ type: [MongooseSchema.Types.Mixed], default: [] })
+  errorHistory: Array<Record<string, unknown>>;
+
+  @Prop({ type: Date, default: null, index: true })
+  lastActivityAt: Date | null;
+
+  @Prop({ type: MongooseSchema.Types.Mixed, default: null })
+  lastDurableCheckpoint: Record<string, unknown> | null;
+
+  @Prop({ type: Number, default: 0, min: 0 })
   totalChapters: number;
 
   @Prop({ type: Number, default: 0, min: 0 })
   completedChapters: number;
+
+  @Prop({ type: Boolean, default: false, index: true })
+  isTestLimited: boolean;
+
+  @Prop({ type: Number, default: null, min: 1 })
+  maxChaptersLimit: number | null;
+
+  @Prop({ type: Number, default: 0, min: 0 })
+  plannedTotalChapters: number;
 
   @Prop({ type: String, default: null })
   failedStage: string | null;
@@ -130,6 +177,7 @@ GenerationRequestSchema.index({ createdBy: 1, status: 1, isDeleted: 1 });
 GenerationRequestSchema.index({ projectId: 1, status: 1, activeExecutionId: 1 });
 GenerationRequestSchema.index({ projectId: 1, status: 1, activeJobId: 1 });
 GenerationRequestSchema.index({ status: 1, nextRetryAt: 1, heartbeatAt: 1, isDeleted: 1 });
+GenerationRequestSchema.index({ status: 1, recoveryLockExpiresAt: 1, heartbeatAt: 1, lastActivityAt: 1 });
 GenerationRequestSchema.pre(/^find/, function (this: Query<unknown, unknown>, next) {
   if (!this.getOptions()?.includeDeleted) this.where({ isDeleted: { $ne: true } });
   next();

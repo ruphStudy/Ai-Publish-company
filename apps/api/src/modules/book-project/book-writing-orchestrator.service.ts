@@ -7,7 +7,8 @@ import { aiWritingConfig } from '../ai-writing/config/ai-writing.config';
 import { BookChapterGenerationService } from './book-chapter-generation.service';
 import { BookWritingAiProvider } from './book-writing-ai.provider';
 import { BookWritingRepository } from './book-writing.repository';
-import { bookWritingConfig } from './config/book-writing.config';
+import { bookWritingConfig, calculateWritingSubstageProgress, WritingSubstage } from './config/book-writing.config';
+import { effectiveChapterLimit, selectGenerationChapters, shouldGenerateChapter } from './config/book-generation-chapter-limit.config';
 import { bookFinalizationConfig } from './config/book-finalization.config';
 import { bookGenerationReliabilityConfig, classifyBookGenerationError, nextGenerationRetryAt } from './config/book-generation-reliability.config';
 import { BookProject, BookProjectStage, BookProjectStatus } from './entities/book-project.entity';
@@ -24,6 +25,7 @@ interface WritingRunInput {
 @Injectable()
 export class BookWritingOrchestrator {
   private readonly logger = new Logger(BookWritingOrchestrator.name);
+  private readonly writingSubstageProgress = new Map<string, number>();
 
   constructor(
     @InjectModel(BookProject.name) private readonly books: Model<BookProject>,
@@ -50,19 +52,22 @@ export class BookWritingOrchestrator {
     const generationRequestId = request._id as Types.ObjectId;
     const bookId = request.projectId;
     const planningContext = await this.repository.planningContext(generationRequestId);
-    const chapterPlans = await this.repository.chapterPlansForRequest(generationRequestId);
-    if (!chapterPlans.length) throw new ServiceUnavailableException('No chapter plans found');
+    const allChapterPlans = await this.repository.chapterPlansForRequest(generationRequestId);
+    if (!allChapterPlans.length) throw new ServiceUnavailableException('No chapter plans found');
+    const selection = selectGenerationChapters(allChapterPlans, effectiveChapterLimit(request.maxChaptersLimit, request.isTestLimited));
+    const chapterPlans = selection.chapters;
+    const chapterKeys = chapterPlans.map((plan) => String((plan.data as Record<string, unknown>).stableChapterKey ?? plan.artifactKey));
 
     try {
-      await this.requests.updateOne({ _id: request._id }, { $set: { totalChapters: chapterPlans.length } });
+      await this.requests.updateOne({ _id: request._id }, { $set: { totalChapters: chapterPlans.length, plannedTotalChapters: allChapterPlans.length, isTestLimited: selection.isTestLimited, maxChaptersLimit: selection.maxChaptersLimit } });
 
-      for (const plan of chapterPlans) {
+      for (const [chapterIndex, plan] of chapterPlans.entries()) {
         if (await this.cancelIfRequested(request.id, input.cancellationRequested)) return { status: GenerationRequestStatus.CANCELLED };
         const data = plan.data as Record<string, unknown>;
         const chapterKey = String(data.stableChapterKey ?? plan.artifactKey);
         const chapterNumber = Number(data.chapterNumber);
         const existing = await this.repository.reviewedChapter(generationRequestId, chapterKey);
-        if (!existing) {
+        if (shouldGenerateChapter(existing)) {
           const previous = await this.repository.previousReviewedChapter(generationRequestId, chapterNumber);
           let generated = false;
           let lastError: unknown = null;
@@ -73,19 +78,21 @@ export class BookWritingOrchestrator {
                 generationRequestId,
                 chapterPlan: plan,
                 chapterPlanId: plan._id as Types.ObjectId,
-                planningContext: { ...planningContext, bookSetup: request.bookSetup, language: book.language, targetAudience: book.targetAudience, writingStyle: book.writingStyle },
+                planningContext: { ...planningContext, bookSetup: request.bookSetup, categoryHierarchy: request.categoryHierarchy, publishingProfile: book.publishingProfile, language: book.language, targetAudience: book.targetAudience, writingStyle: book.writingStyle },
                 previousChapter: previous as Record<string, unknown> | null,
+                substage: (stage) => this.updateWritingSubstage(request, bookId, input, stage, chapterIndex, chapterPlans.length, data.title ?? `Chapter ${chapterNumber}`),
               });
               generated = true;
             } catch (error) {
               lastError = error;
               await this.persistFailure('repository.markFailed', error, input, () => this.repository.markFailed(generationRequestId, chapterKey, error));
+              if (error instanceof Error && error.message.includes('STRUCTURED_CHAPTER_VALIDATION_FAILED')) throw error;
             }
           }
           if (!generated) throw lastError instanceof Error ? lastError : new ServiceUnavailableException('Chapter generation failed');
         }
 
-        const completedChapters = await this.repository.countReviewed(generationRequestId);
+        const completedChapters = await this.repository.countReviewedChapters(generationRequestId, chapterKeys);
         const progress = this.progress(completedChapters, chapterPlans.length);
         await this.requests.updateOne(
           { _id: request._id },
@@ -100,6 +107,8 @@ export class BookWritingOrchestrator {
                 currentActivity: 'Writing your book',
                 currentChapterTitle: data.title ?? `Chapter ${chapterNumber}`,
                 remainingChapters: Math.max(chapterPlans.length - completedChapters, 0),
+                isTestLimited: selection.isTestLimited,
+                maxChaptersLimit: selection.maxChaptersLimit,
               },
             },
           },
@@ -121,7 +130,7 @@ export class BookWritingOrchestrator {
             activeExecutionId: null,
             failedStage: null,
             lastError: null,
-            orchestrationMetadata: { ...request.orchestrationMetadata, currentActivity: 'Preparing your book for review', remainingChapters: 0 },
+            orchestrationMetadata: { ...request.orchestrationMetadata, currentActivity: 'Preparing your book for review', remainingChapters: 0, isTestLimited: selection.isTestLimited, maxChaptersLimit: selection.maxChaptersLimit },
           },
         },
       );
@@ -167,6 +176,20 @@ export class BookWritingOrchestrator {
     return Math.min(bookWritingConfig.progressComplete, Math.round(bookWritingConfig.progressStart + (completedChapters / totalChapters) * span));
   }
 
+  private async updateWritingSubstage(
+    request: GenerationRequest, bookId: Types.ObjectId, input: WritingRunInput,
+    stage: WritingSubstage, chapterIndex: number, totalChapters: number, title: unknown,
+  ) {
+    const progressKey = `${input.executionId}:${chapterIndex}`;
+    const progress = calculateWritingSubstageProgress(stage, chapterIndex, totalChapters, Math.max(Number(request.progress ?? bookWritingConfig.progressStart), this.writingSubstageProgress.get(progressKey) ?? bookWritingConfig.progressStart));
+    this.writingSubstageProgress.set(progressKey, progress);
+    await Promise.all([
+      this.requests.updateOne({ _id: request._id }, { $max: { progress }, $set: { 'orchestrationMetadata.currentActivity': 'Writing your book', 'orchestrationMetadata.currentWritingSubstage': stage, 'orchestrationMetadata.currentChapterTitle': String(title) } }).exec(),
+      this.books.updateOne({ _id: bookId }, { $max: { progress }, $set: { currentStage: BookProjectStage.WRITING } }).exec(),
+    ]);
+    await input.checkpoint({ currentStage: GenerationRequestStage.WRITING, currentWritingSubstage: stage, currentChapterTitle: String(title) }, progress);
+  }
+
   private async cancelIfRequested(requestId: string, cancellationRequested: () => Promise<boolean>) {
     const request = await this.requests.findById(requestId);
     if (request?.status === GenerationRequestStatus.CANCELLED || await cancellationRequested()) {
@@ -184,7 +207,7 @@ export class BookWritingOrchestrator {
     const nextRetryAt = terminal ? null : nextGenerationRetryAt(retryCount);
     await this.requests.updateOne(
       { _id: request._id },
-      { $set: { status: terminal ? GenerationRequestStatus.DEAD_LETTERED : GenerationRequestStatus.RETRY_PENDING, retryCount, failedStage: GenerationRequestStage.WRITING, lastError: `${classified.code}: ${classified.summary}`.slice(0, 500), nextRetryAt, heartbeatAt: new Date(), activeJobId: null, activeExecutionId: null } },
+      { $set: { status: terminal ? GenerationRequestStatus.DEAD_LETTERED : GenerationRequestStatus.RETRY_PENDING, retryCount, failedStage: GenerationRequestStage.WRITING, failureClassification: classified.code, executionTerminal: terminal, generationRetryable: classified.generationRetryable, lastError: `${classified.code}: ${classified.summary}`.slice(0, 500), nextRetryAt, heartbeatAt: new Date(), activeJobId: null, activeExecutionId: null } },
     );
     if (terminal) await this.books.updateOne({ _id: request.projectId }, { $set: { status: BookProjectStatus.GENERATION_FAILED } });
   }

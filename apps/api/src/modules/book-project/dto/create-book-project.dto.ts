@@ -20,6 +20,7 @@ import {
   BookProjectStage,
   BookProjectStatus,
 } from '../entities/book-project.entity';
+import { PublishingProfileKey } from '../structured-content.types';
 
 export class CreateBookProjectDto {
   @ApiProperty({ minLength: 2, maxLength: 300 })
@@ -86,6 +87,11 @@ export class CreateBookProjectDto {
   @IsString()
   @MaxLength(100)
   writingStyle?: string;
+
+  @ApiPropertyOptional({ enum: PublishingProfileKey, default: PublishingProfileKey.GENERAL_NONFICTION })
+  @IsOptional()
+  @IsEnum(PublishingProfileKey)
+  publishingProfile?: PublishingProfileKey;
 
   @ApiPropertyOptional({ maxLength: 100 })
   @IsOptional()

@@ -1,35 +1,16 @@
 import { Injectable } from '@nestjs/common';
+import { PromptRegistryService } from '../../../core/ai/prompt-registry/prompt-registry.service';
 import { outlineConfig } from '../config/outline.config';
 
 @Injectable()
 export class OutlinePromptTemplateManager {
+  constructor(private readonly registry: PromptRegistryService) {}
+
   getVersion(): string {
-    return outlineConfig.generation.promptVersion;
+    return this.registry.getPrompt('outline.instructions', outlineConfig.generation.promptVersion).version;
   }
 
   getInstructions(): string {
-    return `Generate a production-ready book outline from the supplied approved blueprint. Return valid JSON only. Use this exact structure:
-{
-  "title": "string",
-  "subtitle": "string",
-  "outlineSummary": "string",
-  "confidenceScore": 0,
-  "chapters": [
-    {
-      "partNumber": 1,
-      "partTitle": "string",
-      "chapterNumber": 1,
-      "chapterTitle": "string",
-      "objective": "string",
-      "summary": "string",
-      "estimatedWordCount": 1000,
-      "keyTopics": ["string"],
-      "learningOutcomes": ["string"],
-      "writingInstructions": "string",
-      "references": ["string"]
-    }
-  ]
-}
-Every chapter must be sequential. Generate complete part and chapter structure. Do not include markdown, explanations, or fields outside this JSON object.`;
+    return this.registry.render('outline.instructions', {}, outlineConfig.generation.promptVersion).prompt;
   }
 }

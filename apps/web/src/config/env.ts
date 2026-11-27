@@ -1,5 +1,5 @@
 export const config = {
-  apiBaseUrl: import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000',
+  apiBaseUrl: import.meta.env.VITE_API_BASE_URL || 'http://localhost:3001',
   apiVersion: 'v1',
   environment: import.meta.env.MODE || 'development',
   isDevelopment: import.meta.env.DEV,

@@ -64,4 +64,7 @@ export class BackgroundJobController {
 
   @Get('health/workers')
   workerHealth() { return this.queries.health(); }
+
+  @Get('health/generation-diagnostics')
+  generationDiagnostics() { return this.queries.generationDiagnostics(); }
 }

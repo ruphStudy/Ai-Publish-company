@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { OpenAiClientService } from '../../core/ai/openai-client.service';
+import { PromptRegistryService } from '../../core/ai/prompt-registry/prompt-registry.service';
 import { BackgroundJobService } from '../background-jobs/background-job.service';
 import { JobExecutionRepository } from '../background-jobs/background-job.repository';
 import { JobExecution, JobExecutionStatus, JobFailureCategory, JobOverlapPolicy, JobScheduleType } from '../background-jobs/entities/background-job.entity';
@@ -30,6 +31,7 @@ export class CategoryDiscoveryService {
     private readonly settings: SettingsService,
     private readonly jobs: BackgroundJobService,
     private readonly executions: JobExecutionRepository,
+    private readonly prompts: PromptRegistryService,
   ) {}
 
   async activeHierarchy(query: { market?: string; language?: string }) {
@@ -210,7 +212,8 @@ export class CategoryDiscoveryService {
 
   private async discoverRoots(market: string, language: string) {
     const rootCount = this.rootCount();
-    return this.validateNodes(await this.requestJson(`Return strict JSON only. Discover ${rootCount} current high-opportunity root book-market categories for market ${market}, language ${language}. Do not include children. Schema: {"categories":[{"name":"string","description":"string","rank":1,"trendScore":0-100,"demandScore":0-100,"competitionScore":0-100,"opportunityScore":0-100,"confidence":0-100,"source":"brief provenance"}]}`), rootCount, 0);
+    const prompt = this.prompts.render('category.discovery.roots', { desiredCount: rootCount, market, language }).prompt;
+    return this.validateNodes(await this.requestJson(prompt), rootCount, 0);
   }
 
   private async latestExecution(market: string, language: string) {
@@ -280,7 +283,8 @@ export class CategoryDiscoveryService {
   }
 
   private async discoverChildren(input: { market: string; language: string; parentName: string; parentLevel: string; childLevel: string; desiredCount: number }) {
-    return this.validateNodes(await this.requestJson(`Return strict JSON only. For ${input.market}/${input.language}, list ${input.desiredCount} current high-opportunity ${input.childLevel} under ${input.parentLevel} "${input.parentName}" for nonfiction book publishing. Schema: {"categories":[{"name":"string","description":"string","rank":1,"trendScore":0-100,"demandScore":0-100,"competitionScore":0-100,"opportunityScore":0-100,"confidence":0-100,"source":"brief provenance"}]}`), 1, input.childLevel === 'topics' ? 2 : 1).slice(0, input.desiredCount);
+    const prompt = this.prompts.render('category.discovery.children', input).prompt;
+    return this.validateNodes(await this.requestJson(prompt), 1, input.childLevel === 'topics' ? 2 : 1).slice(0, input.desiredCount);
   }
 
   private async requestJson(prompt: string) {

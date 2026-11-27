@@ -1,7 +1,7 @@
 import { ConflictException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import { persistenceErrorMessage, withMongoPersistenceRetry } from '../../core/platform/mongodb-persistence-retry';
+import { isTransientMongoError, persistenceErrorMessage, withMongoPersistenceRetry } from '../../core/platform/mongodb-persistence-retry';
 import { BackgroundJobService } from '../background-jobs/background-job.service';
 import { aiWritingConfig } from '../ai-writing/config/ai-writing.config';
 import { BookPlanningArtifactRepository } from './book-planning-artifact.repository';
@@ -262,6 +262,9 @@ export class BookPlanningOrchestrator {
           status: terminal ? GenerationRequestStatus.DEAD_LETTERED : GenerationRequestStatus.RETRY_PENDING,
           retryCount,
           failedStage,
+          failureClassification: classified.code,
+          executionTerminal: terminal,
+          generationRetryable: classified.generationRetryable,
           lastError: `${classified.code}: ${classified.summary}`.slice(0, 500),
           nextRetryAt,
           heartbeatAt: new Date(),
@@ -354,6 +357,7 @@ export class BookPlanningOrchestrator {
         },
       );
     } catch (persistenceError) {
+      const transient = isTransientMongoError(persistenceError);
       this.logger.error(JSON.stringify({
         level: 'CRITICAL',
         event: 'GENERATION_FAILURE_PERSISTENCE_UNAVAILABLE',
@@ -363,8 +367,8 @@ export class BookPlanningOrchestrator {
         operation,
         originalError: persistenceErrorMessage(originalError),
         persistenceError: persistenceErrorMessage(persistenceError),
-        persistenceAttempt: 3,
-        classification: 'DATABASE_TRANSIENT',
+        persistenceAttempt: transient ? 3 : 1,
+        classification: transient ? 'DATABASE_TRANSIENT' : 'DATABASE_PERSISTENCE_ERROR',
       }));
       return undefined;
     }

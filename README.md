@@ -64,9 +64,9 @@ Run `pnpm build`, `pnpm typecheck`, `pnpm lint`, and `pnpm test` before merging.
    pnpm dev
    ```
 
-   - API: http://localhost:3000
-   - API Docs: http://localhost:3000/docs
-   - Web: http://localhost:5173
+   - API: http://localhost:3001
+   - API Docs: http://localhost:3001/docs
+   - Web: http://localhost:5172
 
 ## Scripts
 

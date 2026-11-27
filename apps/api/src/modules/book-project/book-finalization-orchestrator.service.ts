@@ -8,6 +8,7 @@ import { BookFinalizationPromptBuilder } from './book-finalization-prompt.builde
 import { BookFinalizationRepository } from './book-finalization.repository';
 import { bookGenerationReliabilityConfig, classifyBookGenerationError, nextGenerationRetryAt } from './config/book-generation-reliability.config';
 import { bookFinalizationConfig } from './config/book-finalization.config';
+import { testLimitedCompletionMetadata } from './config/book-generation-chapter-limit.config';
 import { BookProject, BookProjectStage, BookProjectStatus } from './entities/book-project.entity';
 import { GenerationRequest, GenerationRequestStage, GenerationRequestStatus } from './entities/generation-request.entity';
 
@@ -67,8 +68,9 @@ export class BookFinalizationOrchestrator {
     const generationRequestId = request._id as Types.ObjectId;
 
     try {
-      const inputs = await this.repository.loadFinalizationInputs(generationRequestId);
-      const assembly = await this.assemble(bookId, generationRequestId, inputs, input);
+      const testLimit = request.isTestLimited ? request.maxChaptersLimit : null;
+      const inputs = await this.repository.loadFinalizationInputs(generationRequestId, testLimit);
+      const assembly = await this.assemble(bookId, generationRequestId, inputs, input, request.isTestLimited, request.maxChaptersLimit, request.plannedTotalChapters);
       const findings: string[] = [];
       const attempt = (request.retryCount ?? 0) + 1;
 
@@ -92,6 +94,7 @@ export class BookFinalizationOrchestrator {
       if (!['PASS', 'PASS_WITH_WARNINGS'].includes(String(qualityData.qualityStatus))) {
         throw new ServiceUnavailableException('Final quality evaluation did not pass');
       }
+      const completionMetadata = testLimitedCompletionMetadata(request.isTestLimited);
 
       const manuscript = await this.step('persist manuscript version', input, async () => this.repository.saveManuscriptVersion(bookId, generationRequestId, {
         bookId: String(bookId),
@@ -103,6 +106,10 @@ export class BookFinalizationOrchestrator {
         qualityEvaluationVersion: 1,
         manuscriptVersion: 1,
         status: 'REVIEW_READY',
+        isTestLimited: request.isTestLimited,
+        maxChaptersLimit: request.maxChaptersLimit,
+        plannedTotalChapters: request.plannedTotalChapters,
+        ...completionMetadata,
         qualityEvaluationId: String(quality._id),
         createdAt: new Date().toISOString(),
         finalizedAt: new Date().toISOString(),
@@ -121,7 +128,7 @@ export class BookFinalizationOrchestrator {
               activeExecutionId: null,
               failedStage: null,
               lastError: null,
-              orchestrationMetadata: { ...request.orchestrationMetadata, qualityStatus: qualityData.qualityStatus, reviewReady: true },
+              orchestrationMetadata: { ...request.orchestrationMetadata, qualityStatus: qualityData.qualityStatus, reviewReady: true, isTestLimited: request.isTestLimited, maxChaptersLimit: request.maxChaptersLimit, ...completionMetadata },
             },
           },
         ).exec();
@@ -131,13 +138,13 @@ export class BookFinalizationOrchestrator {
       await this.step('update book review ready', input, async () => {
         const result = await this.books.updateOne(
           { _id: bookId },
-          { $set: { status: BookProjectStatus.REVIEW_READY, currentStage: BookProjectStage.PRODUCTION_READY, progress: 100, activeManuscriptVersion: 1, reviewReadyAt: new Date(), metadata: { ...book.metadata, activeManuscriptVersionId: String(manuscript._id) } } },
+          { $set: { status: BookProjectStatus.REVIEW_READY, currentStage: request.isTestLimited ? BookProjectStage.QUALITY_REVIEW : BookProjectStage.PRODUCTION_READY, progress: 100, activeManuscriptVersion: 1, reviewReadyAt: new Date(), metadata: { ...book.metadata, activeManuscriptVersionId: String(manuscript._id), isTestLimited: request.isTestLimited, maxChaptersLimit: request.maxChaptersLimit, ...completionMetadata } } },
         ).exec();
         if (result.matchedCount !== 1) throw new ServiceUnavailableException(`Book review-ready update failed: matchedCount=${result.matchedCount}`);
         return result;
       });
       await this.step('publish completion checkpoint', input, () => input.checkpoint(
-        { currentStage: GenerationRequestStage.REVIEW_READY, status: GenerationRequestStatus.COMPLETED, bookStatus: BookProjectStatus.REVIEW_READY, manuscriptVersionId: String(manuscript._id), reviewReady: true },
+        { currentStage: GenerationRequestStage.REVIEW_READY, status: GenerationRequestStatus.COMPLETED, bookStatus: BookProjectStatus.REVIEW_READY, manuscriptVersionId: String(manuscript._id), reviewReady: true, isTestLimited: request.isTestLimited, maxChaptersLimit: request.maxChaptersLimit, ...completionMetadata },
         100,
       ));
       await this.step('verify completion persistence', input, async () => {
@@ -159,7 +166,7 @@ export class BookFinalizationOrchestrator {
         return { requestId: String(completedRequest._id), bookId: String(reviewReadyBook._id) };
       });
 
-      return { status: GenerationRequestStatus.COMPLETED, currentStage: GenerationRequestStage.REVIEW_READY, progress: 100, qualityStatus: qualityData.qualityStatus, reviewReady: true };
+      return { status: GenerationRequestStatus.COMPLETED, currentStage: GenerationRequestStage.REVIEW_READY, progress: 100, qualityStatus: qualityData.qualityStatus, reviewReady: true, isTestLimited: request.isTestLimited, maxChaptersLimit: request.maxChaptersLimit, ...completionMetadata };
     } catch (error) {
       const latest = await this.persistFailure('requests.findById', error, input, request.currentStage, () => this.requests.findById(request._id).lean().exec());
       if (latest?.status === GenerationRequestStatus.CANCELLED) throw error;
@@ -169,7 +176,7 @@ export class BookFinalizationOrchestrator {
     }
   }
 
-  private async assemble(bookId: Types.ObjectId, generationRequestId: Types.ObjectId, inputs: Record<string, any>, input: FinalizationRunInput) {
+  private async assemble(bookId: Types.ObjectId, generationRequestId: Types.ObjectId, inputs: Record<string, any>, input: FinalizationRunInput, isTestLimited: boolean, maxChaptersLimit: number | null, plannedTotalChapters: number) {
     const existing = await this.repository.completedArtifact('assembly', generationRequestId, 'manuscript-assembly');
     if (existing) return existing;
     await this.updateStageByIds(generationRequestId, bookId, GenerationRequestStage.MANUSCRIPT_ASSEMBLY, input);
@@ -182,6 +189,10 @@ export class BookFinalizationOrchestrator {
       chapterOrder: inputs.chapters.map((chapter: Record<string, unknown>) => ({ chapterKey: chapter.chapterKey, chapterNumber: chapter.chapterNumber, title: chapter.title })),
       assembledAt: new Date().toISOString(),
       status: 'ASSEMBLED',
+      isTestLimited,
+      maxChaptersLimit,
+      plannedTotalChapters,
+      ...testLimitedCompletionMetadata(isTestLimited),
     });
   }
 
@@ -189,7 +200,9 @@ export class BookFinalizationOrchestrator {
     await this.updateStageByIds(generationRequestId, bookId, GenerationRequestStage.FRONT_MATTER_GENERATION, input);
     const hasFrontMatter = await this.repository.hasArtifacts('frontMatter', generationRequestId, '');
     if (!hasFrontMatter) {
-      const front = await this.executeProviderStage(GenerationRequestStage.FRONT_MATTER_GENERATION, attempt, this.prompts.build(GenerationRequestStage.FRONT_MATTER_GENERATION, { assembly: assembly.data, blueprint: inputs.blueprint.data, strategy: inputs.strategy.data }), { bookId: String(bookId), generationRequestId: String(generationRequestId) });
+      const frontInput = { assembly: assembly.data, blueprint: inputs.blueprint.data, strategy: inputs.strategy.data };
+      this.logMatterInputDiagnostic(GenerationRequestStage.FRONT_MATTER_GENERATION, generationRequestId, frontInput);
+      const front = await this.executeProviderStage(GenerationRequestStage.FRONT_MATTER_GENERATION, attempt, this.prompts.build(GenerationRequestStage.FRONT_MATTER_GENERATION, frontInput), { bookId: String(bookId), generationRequestId: String(generationRequestId) });
       await this.repository.saveFrontMatter(bookId, generationRequestId, this.array(front.items));
     }
 
@@ -197,7 +210,9 @@ export class BookFinalizationOrchestrator {
     const hasBackMatter = await this.repository.hasArtifacts('backMatter', generationRequestId, '');
     const hasGlossary = await this.repository.hasArtifacts('glossary', generationRequestId, '');
     if (!hasBackMatter || !hasGlossary) {
-      const back = await this.executeProviderStage(GenerationRequestStage.BACK_MATTER_GENERATION, attempt, this.prompts.build(GenerationRequestStage.BACK_MATTER_GENERATION, { assembly: assembly.data, blueprint: inputs.blueprint.data, references: inputs.references.map((ref: Record<string, unknown>) => ref.data), knowledgeBase: inputs.knowledgeBase.data }), { bookId: String(bookId), generationRequestId: String(generationRequestId) });
+      const backInput = { assembly: assembly.data, blueprint: inputs.blueprint.data, references: inputs.references.map((ref: Record<string, unknown>) => ref.data), knowledgeBase: inputs.knowledgeBase.data };
+      this.logMatterInputDiagnostic(GenerationRequestStage.BACK_MATTER_GENERATION, generationRequestId, backInput);
+      const back = await this.executeProviderStage(GenerationRequestStage.BACK_MATTER_GENERATION, attempt, this.prompts.build(GenerationRequestStage.BACK_MATTER_GENERATION, backInput), { bookId: String(bookId), generationRequestId: String(generationRequestId) });
       await this.repository.saveBackMatter(bookId, generationRequestId, this.array(back.items));
       await this.repository.saveGlossary(bookId, generationRequestId, this.array(back.glossary));
     }
@@ -301,7 +316,7 @@ export class BookFinalizationOrchestrator {
     const startedAt = Date.now();
     this.logger.log(`BOOK-005 mark failure START generationRequestId=${String(request._id)} terminal=${terminal}`);
     try {
-      await this.requests.updateOne({ _id: request._id }, { $set: { status: terminal ? GenerationRequestStatus.DEAD_LETTERED : GenerationRequestStatus.RETRY_PENDING, retryCount, failedStage: latest?.currentStage ?? request.currentStage, lastError: `${classified.code}: ${classified.summary}`.slice(0, 500), nextRetryAt, heartbeatAt: new Date(), activeJobId: null, activeExecutionId: null } }).exec();
+      await this.requests.updateOne({ _id: request._id }, { $set: { status: terminal ? GenerationRequestStatus.DEAD_LETTERED : GenerationRequestStatus.RETRY_PENDING, retryCount, failedStage: latest?.currentStage ?? request.currentStage, failureClassification: classified.code, executionTerminal: terminal, generationRetryable: classified.generationRetryable, lastError: `${classified.code}: ${classified.summary}`.slice(0, 500), nextRetryAt, heartbeatAt: new Date(), activeJobId: null, activeExecutionId: null } }).exec();
       if (terminal) await this.books.updateOne({ _id: request.projectId }, { $set: { status: BookProjectStatus.GENERATION_FAILED } }).exec();
       this.logger.log(`BOOK-005 mark failure SUCCESS generationRequestId=${String(request._id)} elapsedMs=${Date.now() - startedAt}`);
     } catch (failureError) {
@@ -331,6 +346,22 @@ export class BookFinalizationOrchestrator {
     if (stage === GenerationRequestStage.FINAL_QUALITY_EVALUATION) return 'Performing final quality checks';
     if (stage === GenerationRequestStage.REVIEW_READY) return 'Your book is ready for review';
     return 'Finalizing your book';
+  }
+
+  private logMatterInputDiagnostic(stage: GenerationRequestStage, generationRequestId: Types.ObjectId, input: Record<string, unknown>) {
+    const componentBytes = Object.fromEntries(Object.entries(input).map(([key, value]) => [key, Buffer.byteLength(JSON.stringify(value) ?? '', 'utf8')]));
+    const references = Array.isArray(input.references) ? input.references : [];
+    const serializedReferences = references.map((reference) => JSON.stringify(reference));
+    const serialized = JSON.stringify(input);
+    const assembly = input.assembly && typeof input.assembly === 'object' ? input.assembly as Record<string, unknown> : {};
+    this.logger.warn(JSON.stringify({
+      event: 'FINALIZATION_MATTER_INPUT_DIAGNOSTIC', stage, generationRequestId: String(generationRequestId),
+      inputBytes: Buffer.byteLength(serialized, 'utf8'), estimatedInputTokens: Math.ceil(serialized.length / 4), componentBytes,
+      referenceCount: references.length, duplicateReferenceCount: serializedReferences.length - new Set(serializedReferences).size,
+      findingsIncluded: Object.prototype.hasOwnProperty.call(input, 'findings'), revisionsIncluded: Object.prototype.hasOwnProperty.call(input, 'revisions'),
+      fullChapterBodiesIncluded: /"(?:body|contentBlocks|markdown)"\s*:/.test(serialized),
+      assemblyChapterIdCount: Array.isArray(assembly.chapterIds) ? assembly.chapterIds.length : 0,
+    }));
   }
 
   private async persistFailure<T>(operation: string, originalError: unknown, input: FinalizationRunInput, stage: GenerationRequestStage | string, action: () => Promise<T>): Promise<T | undefined> {

@@ -12,11 +12,11 @@ import { fetchGenerationStatus, projectQueryKeys, retryGeneration } from '@/feat
 
 const POLLING_INTERVAL_MS = Number(import.meta.env.VITE_GENERATION_STATUS_POLLING_INTERVAL_MS ?? 15000);
 const ACTIVE_STATUSES = new Set(['PENDING', 'QUEUED', 'RUNNING', 'RETRY_PENDING']);
-const TERMINAL_STATUSES = new Set(['COMPLETED', 'DEAD_LETTERED', 'CANCELLED']);
+const TERMINAL_STATUSES = new Set(['COMPLETED', 'DEAD_LETTERED', 'FAILED_RECOVERABLE', 'FAILED_NON_RECOVERABLE', 'CANCELLED']);
 
 function activityLabel(stage?: string | null, status?: string | null, bookStatus?: string | null) {
   if (status === 'CANCELLED') return 'Generation was cancelled';
-  if (status === 'DEAD_LETTERED' || bookStatus === 'GENERATION_FAILED') return 'Generation could not be completed';
+  if (['DEAD_LETTERED', 'FAILED_RECOVERABLE', 'FAILED_NON_RECOVERABLE'].includes(status ?? '') || bookStatus === 'GENERATION_FAILED') return 'Generation could not be completed';
   if (status === 'RETRY_PENDING') return 'We hit a temporary issue and are trying again';
   if (status === 'COMPLETED' || bookStatus === 'REVIEW_READY') return 'Your book is ready for review';
   if (stage === 'RESEARCH' || stage === 'KNOWLEDGE' || stage === 'KNOWLEDGE_SYNTHESIS') return 'Researching your book';
@@ -65,7 +65,7 @@ function isComplete(status?: string | null, bookStatus?: string | null) {
 }
 
 function isTerminalFailure(status?: string | null, bookStatus?: string | null) {
-  return status === 'DEAD_LETTERED' || bookStatus === 'GENERATION_FAILED';
+  return ['DEAD_LETTERED', 'FAILED_RECOVERABLE', 'FAILED_NON_RECOVERABLE'].includes(status ?? '') || bookStatus === 'GENERATION_FAILED';
 }
 
 export function GenerationStatusPage() {
@@ -106,7 +106,8 @@ export function GenerationStatusPage() {
   const terminalFailure = isTerminalFailure(requestStatus, bookStatus);
   const cancelled = requestStatus === 'CANCELLED';
   const retrying = requestStatus === 'RETRY_PENDING';
-  const retryEligible = generationStatus.data?.retryEligible === true;
+  const retryEligible = generationStatus.data?.retryable === true || generationStatus.data?.retryEligible === true;
+  const retryReason = generationStatus.data?.retryReason;
   const chapterPlanningComplete = generationStatus.data?.chapterPlanningComplete === true;
   const planningStep = Math.min(
     generationStatus.data?.planningStep ?? (generationStatus.data?.completedPlanningSteps ?? 0) + 1,
@@ -115,6 +116,7 @@ export function GenerationStatusPage() {
   const planningActivity = generationStatus.data?.planningActivity ?? friendlyActivity;
   const authorActivity = !chapterPlanningComplete && !retrying ? planningActivity : friendlyActivity;
   const currentChapter = generationStatus.data?.currentChapterTitle
+    ?? generationStatus.data?.currentChapter
     ?? (chapterPlanningComplete && (generationStatus.data?.totalChapters ?? 0) > 0 && !completed
       ? `Chapter ${Math.min((generationStatus.data?.completedChapters ?? 0) + 1, generationStatus.data?.totalChapters ?? 1)}`
       : null);
@@ -178,7 +180,7 @@ export function GenerationStatusPage() {
               <div className="rounded-lg border p-4"><div className="text-xs uppercase tracking-wide text-muted-foreground">Planning Progress</div><div className="mt-2 font-medium">Planning step {planningStep} of {generationStatus.data?.totalPlanningSteps ?? 6}</div><div className="mt-1 text-sm text-muted-foreground">{planningActivity}</div></div>
             )}
             <div className="rounded-lg border p-4"><div className="text-xs uppercase tracking-wide text-muted-foreground">Book Status</div><div className="mt-2 font-medium">{statusLabel(bookStatus)}</div></div>
-            <div className="rounded-lg border p-4"><div className="text-xs uppercase tracking-wide text-muted-foreground">Last Updated</div><div className="mt-2 font-medium">{generationStatus.data?.updatedAt ? new Date(generationStatus.data.updatedAt).toLocaleString() : new Date(project.updatedAt).toLocaleString()}</div></div>
+            <div className="rounded-lg border p-4"><div className="text-xs uppercase tracking-wide text-muted-foreground">Last Updated</div><div className="mt-2 font-medium">{generationStatus.data?.lastActivityAt ? new Date(generationStatus.data.lastActivityAt).toLocaleString() : generationStatus.data?.updatedAt ? new Date(generationStatus.data.updatedAt).toLocaleString() : new Date(project.updatedAt).toLocaleString()}</div></div>
             <div className="rounded-lg border p-4"><div className="text-xs uppercase tracking-wide text-muted-foreground">Completed</div><div className="mt-2 font-medium">{generationStatus.data?.completedAt ? new Date(generationStatus.data.completedAt).toLocaleString() : terminalFailure || cancelled ? 'Not completed' : 'In progress'}</div></div>
           </div>
 
@@ -196,7 +198,7 @@ export function GenerationStatusPage() {
             ) : terminalFailure ? (
               <div className="space-y-2">
                 <p className="font-medium text-destructive">We could not complete this book generation.</p>
-                <p className="text-sm text-muted-foreground">You can retry from the last completed step. Completed chapters will be preserved.</p>
+                <p className="text-sm text-muted-foreground">{retryEligible ? 'You can retry from the last completed step. Completed chapters will be preserved.' : retryReason ?? 'This generation cannot be retried safely.'}</p>
                 {generationStatus.data?.developmentError?.errorSummary ? <div className="mx-auto max-w-xl rounded-md border p-3 text-left text-xs text-muted-foreground"><div>{generationStatus.data.developmentError.errorCode}</div><div>{generationStatus.data.developmentError.errorSummary}</div><div>{generationStatus.data.developmentError.failedStage}</div><div>Retries: {generationStatus.data.developmentError.retryCount ?? 0}</div></div> : null}
               </div>
             ) : cancelled ? (

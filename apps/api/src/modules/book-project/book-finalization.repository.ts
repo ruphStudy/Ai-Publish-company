@@ -20,6 +20,7 @@ import {
   QualityEvaluation,
   ResearchReference,
 } from './entities/book-generation-artifacts.entity';
+import { withMongoPersistenceRetry } from '../../core/platform/mongodb-persistence-retry';
 
 @Injectable()
 export class BookFinalizationRepository {
@@ -43,7 +44,7 @@ export class BookFinalizationRepository {
     @InjectModel(ManuscriptVersion.name) private readonly manuscriptVersions: Model<ManuscriptVersion>,
   ) {}
 
-  async loadFinalizationInputs(generationRequestId: Types.ObjectId) {
+  async loadFinalizationInputs(generationRequestId: Types.ObjectId, maxChaptersLimit: number | null = null) {
     const [strategy, blueprint, outline, chapterPlans, chapters, references, knowledgeBase] = await Promise.all([
       this.strategies.findOne({ generationRequestId, artifactKey: 'book-strategy', version: 1 }).lean(),
       this.blueprints.findOne({ generationRequestId, artifactKey: 'book-blueprint', version: 1 }).lean(),
@@ -54,8 +55,11 @@ export class BookFinalizationRepository {
       this.knowledgeBases.findOne({ generationRequestId, artifactKey: 'knowledge-base', version: 1 }).lean(),
     ]);
     if (!strategy || !blueprint || !outline || !knowledgeBase) throw new ServiceUnavailableException('Finalization inputs are incomplete');
-    this.validateChapters(chapterPlans, chapters);
-    return { strategy, blueprint, outline, chapterPlans, chapters, references, knowledgeBase };
+    const selectedPlans = maxChaptersLimit === null ? chapterPlans : chapterPlans.slice(0, maxChaptersLimit);
+    const selectedKeys = new Set(selectedPlans.map((plan) => String(plan.data?.stableChapterKey ?? plan.artifactKey)));
+    const selectedChapters = chapters.filter((chapter) => selectedKeys.has(String(chapter.chapterKey)));
+    this.validateChapters(selectedPlans, selectedChapters);
+    return { strategy, blueprint, outline, chapterPlans: selectedPlans, chapters: selectedChapters, references, knowledgeBase };
   }
 
   async completedArtifact(modelKey: string, generationRequestId: Types.ObjectId, artifactKey: string) {
@@ -128,11 +132,11 @@ export class BookFinalizationRepository {
     const startedAt = Date.now();
     this.logger.log(`BOOK-005 repository save START model=${model.modelName} artifactKey=${artifactKey} generationRequestId=${String(generationRequestId)}`);
     try {
-      const doc = await model.findOneAndUpdate(
+      const doc = await withMongoPersistenceRetry({ operation: `finalization.save.${artifactKey}`, generationRequestId: String(generationRequestId), stage: 'FINALIZING' }, () => model.findOneAndUpdate(
         { generationRequestId, artifactKey, version: 1 },
         { $setOnInsert: { bookId, generationRequestId, artifactKey, version: 1, data, isDeleted: false } },
         { upsert: true, new: true, runValidators: true },
-      ).exec();
+      ).exec());
       if (!doc) throw new ServiceUnavailableException(`Unable to persist finalization artifact model=${model.modelName} artifactKey=${artifactKey}`);
       this.logger.log(`BOOK-005 repository save SUCCESS model=${model.modelName} artifactKey=${artifactKey} generationRequestId=${String(generationRequestId)} elapsedMs=${Date.now() - startedAt}`);
       return doc;
@@ -140,7 +144,7 @@ export class BookFinalizationRepository {
       const message = error instanceof Error ? error.message : 'Unknown error';
       const stack = error instanceof Error ? error.stack : undefined;
       this.logger.error(`BOOK-005 repository save FAIL model=${model.modelName} artifactKey=${artifactKey} generationRequestId=${String(generationRequestId)} elapsedMs=${Date.now() - startedAt} error=${message}`, stack);
-      throw error;
+      throw new ServiceUnavailableException(`DATABASE_PERSISTENCE_FAILED: finalization.save.${artifactKey}: ${message}`);
     }
   }
 

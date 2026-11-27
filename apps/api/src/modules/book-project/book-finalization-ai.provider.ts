@@ -26,7 +26,7 @@ export class BookFinalizationAiProvider {
     };
   }
 
-  async generateJson(prompt: string, metadata?: { stage?: string; attempt?: number; bookId?: string; generationRequestId?: string }) {
+  async generateJson(prompt: string, metadata?: { stage?: string; attempt?: number; bookId?: string; generationRequestId?: string }): Promise<Record<string, any>> {
     const response = await this.openAi.generate({
       prompt,
       model: this.model(metadata?.stage),

@@ -23,6 +23,7 @@ export class BookProjectMapper {
       targetMarket: project.targetMarket,
       targetAudience: project.targetAudience,
       writingStyle: project.writingStyle,
+      publishingProfile: project.publishingProfile,
       tone: project.tone,
       objective: project.objective,
       estimatedWordCount: project.estimatedWordCount,

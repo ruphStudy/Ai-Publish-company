@@ -18,6 +18,7 @@ import {
 } from './entities/book-generation-artifacts.entity';
 import { GenerationRequestStage } from './entities/generation-request.entity';
 import { classifyBookGenerationError, nextGenerationRetryAt } from './config/book-generation-reliability.config';
+import { withMongoPersistenceRetry } from '../../core/platform/mongodb-persistence-retry';
 
 interface SaveArtifactInput {
   model: Model<any>;
@@ -88,10 +89,14 @@ export class BookPlanningArtifactRepository {
   }
 
   async completeStage(generationRequestId: Types.ObjectId, stage: GenerationRequestStage, outputReferenceId: string) {
-    await this.stages.updateOne(
-      { generationRequestId, stage, stageVersion: 1 },
-      { $set: { status: BookGenerationStageStatus.COMPLETED, outputReferenceId, outputFingerprint: this.fingerprint({ outputReferenceId }), artifactChecksum: this.fingerprint({ generationRequestId: String(generationRequestId), stage, outputReferenceId }), completedAt: new Date(), heartbeatAt: new Date(), nextRetryAt: null } },
-    );
+    try {
+      await withMongoPersistenceRetry({ operation: 'planning.completeStage', generationRequestId: String(generationRequestId), stage }, () => this.stages.updateOne(
+        { generationRequestId, stage, stageVersion: 1 },
+        { $set: { status: BookGenerationStageStatus.COMPLETED, outputReferenceId, outputFingerprint: this.fingerprint({ outputReferenceId }), artifactChecksum: this.fingerprint({ generationRequestId: String(generationRequestId), stage, outputReferenceId }), completedAt: new Date(), heartbeatAt: new Date(), nextRetryAt: null } },
+      ).exec());
+    } catch (error) {
+      throw new ServiceUnavailableException(`DATABASE_PERSISTENCE_FAILED: planning.completeStage: ${error instanceof Error ? error.message : 'unknown database error'}`);
+    }
   }
 
   async failStage(generationRequestId: Types.ObjectId, stage: GenerationRequestStage, error: unknown, terminal = false, attempt = 1) {
@@ -187,21 +192,26 @@ export class BookPlanningArtifactRepository {
   }
 
   private async saveArtifact(input: SaveArtifactInput) {
-    const doc = await input.model.findOneAndUpdate(
-      { generationRequestId: input.generationRequestId, artifactKey: input.artifactKey, version: input.version ?? 1 },
-      {
-        $setOnInsert: {
-          bookId: input.bookId,
-          generationRequestId: input.generationRequestId,
-          artifactKey: input.artifactKey,
-          version: input.version ?? 1,
-          data: input.data,
-          sourceReferenceIds: input.sourceReferenceIds ?? [],
-          isDeleted: false,
+    let doc;
+    try {
+      doc = await withMongoPersistenceRetry({ operation: `planning.saveArtifact.${input.artifactKey}`, generationRequestId: String(input.generationRequestId) }, () => input.model.findOneAndUpdate(
+        { generationRequestId: input.generationRequestId, artifactKey: input.artifactKey, version: input.version ?? 1 },
+        {
+          $setOnInsert: {
+            bookId: input.bookId,
+            generationRequestId: input.generationRequestId,
+            artifactKey: input.artifactKey,
+            version: input.version ?? 1,
+            data: input.data,
+            sourceReferenceIds: input.sourceReferenceIds ?? [],
+            isDeleted: false,
+          },
         },
-      },
-      { upsert: true, new: true },
-    ).exec();
+        { upsert: true, new: true },
+      ).exec());
+    } catch (error) {
+      throw new ServiceUnavailableException(`DATABASE_PERSISTENCE_FAILED: planning.saveArtifact.${input.artifactKey}: ${error instanceof Error ? error.message : 'unknown database error'}`);
+    }
     if (!doc) throw new ServiceUnavailableException('Unable to persist planning artifact');
     return doc;
   }

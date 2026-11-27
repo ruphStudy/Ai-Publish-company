@@ -1,13 +1,16 @@
 import { Injectable } from '@nestjs/common';
+import { PromptRegistryService } from '../../../core/ai/prompt-registry/prompt-registry.service';
 import { coverPromptConfig } from '../config/cover-prompt.config';
 
 @Injectable()
 export class CoverPromptTemplateManager {
+  constructor(private readonly registry: PromptRegistryService) {}
+
   getVersion(): string {
-    return coverPromptConfig.promptVersion;
+    return this.registry.getPrompt('cover.front', coverPromptConfig.promptVersion).version;
   }
 
   getNegativePrompt(): string {
-    return 'low resolution, blurry image, distorted anatomy, unreadable typography, watermark, logo, publisher branding, cluttered layout, duplicate objects, cropped title, misspelled text, generic stock image appearance';
+    return this.registry.render('cover.negative', {}, coverPromptConfig.promptVersion).prompt;
   }
 }

@@ -11,7 +11,8 @@ import {
   fetchBookReviewSummary,
   projectQueryKeys,
 } from '@/features/projects/project-api';
-import type { BookReviewItem, ReviewNavigationItem } from '@/features/projects/project-api';
+import type { BookReviewItem, ReviewNavigationItem, StructuredContentBlock } from '@/features/projects/project-api';
+import { StructuredContentBlockView } from '@/features/projects/components/structured-content-block';
 
 function qualityLabel(status?: string | null) {
   if (status === 'PASS') return 'Quality checks passed';
@@ -42,10 +43,14 @@ function StructuredContent({ item }: { item: BookReviewItem }) {
     );
   }
   const sections = Array.isArray(content.sections) ? content.sections.filter((section): section is Record<string, unknown> => Boolean(section) && typeof section === 'object' && !Array.isArray(section)) : [];
+  const blocks = Array.isArray(content.contentBlocks)
+    ? content.contentBlocks.filter((block): block is StructuredContentBlock => Boolean(block) && typeof block === 'object' && !Array.isArray(block) && typeof (block as unknown as { type?: unknown }).type === 'string').sort((a, b) => a.order - b.order)
+    : [];
   return (
     <article className="prose prose-slate max-w-none dark:prose-invert">
       {item.partTitle ? <p className="text-sm font-medium text-muted-foreground">{item.partTitle}</p> : null}
       <h1>{text(content.title) || item.title}</h1>
+      {blocks.length ? blocks.map((block) => <StructuredContentBlockView key={block.id} block={block} />) : <>
       {text(content.introduction) ? <p>{text(content.introduction)}</p> : null}
       {text(content.body) ? text(content.body).split('\n').filter(Boolean).map((paragraph, index) => <p key={`body-${index}`}>{paragraph}</p>) : null}
       {sections.map((section, index) => (
@@ -59,6 +64,7 @@ function StructuredContent({ item }: { item: BookReviewItem }) {
       {list(content.actionSteps).length ? <section><h2>Action Steps</h2><ul>{list(content.actionSteps).map((itemText, index) => <li key={index}>{itemText}</li>)}</ul></section> : null}
       {text(content.chapterSummary) ? <section><h2>Chapter Summary</h2><p>{text(content.chapterSummary)}</p></section> : null}
       {text(content.transitionToNextChapter) ? <section><h2>Next</h2><p>{text(content.transitionToNextChapter)}</p></section> : null}
+      </>}
     </article>
   );
 }

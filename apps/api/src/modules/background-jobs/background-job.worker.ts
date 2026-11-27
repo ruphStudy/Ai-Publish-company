@@ -1,6 +1,7 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import type { Job } from 'bullmq';
+import { isTransientMongoError, persistenceErrorMessage, withMongoPersistenceRetry } from '../../core/platform/mongodb-persistence-retry';
 import { BACKGROUND_JOBS_QUEUE } from './background-job-dispatcher';
 import { JobCheckpointService } from './background-job-checkpoint.service';
 import { JobCancellationService } from './background-job-cancellation.service';
@@ -42,7 +43,19 @@ export class BackgroundJobWorker extends WorkerHost implements OnModuleInit, OnM
     }
     await this.executions.update(execution.executionId, { status: JobExecutionStatus.RUNNING, startedAt: execution.startedAt ?? new Date(), workerId: this.workerId, attemptCount: execution.attemptCount + 1 });
     let timeout: ReturnType<typeof setTimeout> | null = null;
+    let heartbeat: ReturnType<typeof setInterval> | null = null;
+    let heartbeatInFlight = false;
+    let heartbeatPromise: Promise<unknown> | null = null;
     try {
+      heartbeat = setInterval(() => {
+        if (heartbeatInFlight) return;
+        heartbeatInFlight = true;
+        heartbeatPromise = withMongoPersistenceRetry(
+          { operation: 'execution.heartbeat', executionId: execution.executionId },
+          () => this.executions.update(execution.executionId, { progress: execution.progress }),
+        ).catch((error) => this.logger.warn(JSON.stringify({ event: 'BACKGROUND_JOB_HEARTBEAT_FAILED', executionId: execution.executionId, classification: isTransientMongoError(error) ? 'DATABASE_TRANSIENT_FAILURE' : 'DATABASE_PERSISTENCE_FAILED', error: persistenceErrorMessage(error) })))
+          .finally(() => { heartbeatInFlight = false; heartbeatPromise = null; });
+      }, Number(process.env.BOOK_GENERATION_HEARTBEAT_INTERVAL_MS ?? 30000));
       const result = await Promise.race([
         handler.handle(execution.payload, { executionId: execution.executionId, tenantId: execution.tenantId, workspaceId: execution.workspaceId, projectId: execution.projectId, providerKey: execution.providerKey, marketplaceKey: execution.marketplaceKey, correlationId: execution.correlationId, checkpointData: execution.checkpoint ?? {}, cancellationRequested: () => this.cancellation.requested(execution.executionId), checkpoint: (checkpoint, progress) => this.checkpoints.update(execution.executionId, checkpoint, progress).then(() => undefined) }),
         new Promise((_, reject) => {
@@ -50,25 +63,60 @@ export class BackgroundJobWorker extends WorkerHost implements OnModuleInit, OnM
         }),
       ]);
       if (await this.cancellation.requested(execution.executionId)) return this.executions.update(execution.executionId, { status: JobExecutionStatus.CANCELLED, completedAt: new Date() });
-      await this.executions.update(execution.executionId, { status: JobExecutionStatus.SUCCEEDED, progress: 100, completedAt: new Date(), resultSummary: (result as Record<string, unknown>) ?? {} });
+      try {
+        await withMongoPersistenceRetry(
+          { operation: 'executions.update.success', executionId: execution.executionId },
+          () => this.executions.update(execution.executionId, { status: JobExecutionStatus.SUCCEEDED, progress: 100, completedAt: new Date(), resultSummary: (result as Record<string, unknown>) ?? {} }),
+        );
+      } catch (error) {
+        throw new Error(`DATABASE_PERSISTENCE_FAILED: unable to persist completed job result: ${persistenceErrorMessage(error)}`);
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Job failed';
       if (message.toLowerCase().includes('lock')) this.logger.error(`JOB_LOCK_LOST executionId=${execution.executionId} jobKey=${execution.jobKey} error=${message}`);
       if (message.toLowerCase().includes('stalled')) this.logger.error(`JOB_STALLED executionId=${execution.executionId} jobKey=${execution.jobKey} error=${message}`);
       const timedOut = message === 'JOB_TIMEOUT';
       const code = timedOut ? 'JOB_TIMEOUT' : this.errorCode(error);
-      const nonRetryable = ['PROVIDER_QUOTA_EXCEEDED', 'PROVIDER_AUTHENTICATION_FAILED', 'PROVIDER_MODEL_INVALID', 'PROVIDER_NOT_CONFIGURED', 'VALIDATION_FAILED', 'USER_CANCELLED'].includes(code);
+      const nonRetryable = ['PROVIDER_QUOTA_EXCEEDED', 'PROVIDER_AUTHENTICATION_FAILED', 'PROVIDER_MODEL_INVALID', 'PROVIDER_PERMANENT_FAILURE', 'PROVIDER_NOT_CONFIGURED', 'MALFORMED_PROVIDER_RESPONSE', 'CHAPTER_REVIEW_LOOP_DETECTED', 'CHAPTER_REVIEW_MALFORMED_RESPONSE', 'CHAPTER_QUALITY_THRESHOLD_NOT_MET', 'CHAPTER_REVIEW_RETRY_LIMIT_EXHAUSTED', 'VALIDATION_FAILED', 'USER_CANCELLED'].includes(code);
       const exhausted = nonRetryable || execution.attemptCount + 1 >= definition.retryPolicy.attempts;
-      await this.executions.update(execution.executionId, { status: timedOut ? JobExecutionStatus.TIMED_OUT : exhausted ? JobExecutionStatus.DEAD_LETTERED : JobExecutionStatus.RETRYING, deadLetter: exhausted, failureCategory: this.failureCategory(error, timedOut), errorCode: timedOut ? 'JOB_TIMEOUT' : this.errorCode(error), errorMessage: message.slice(0, 500), completedAt: exhausted || timedOut ? new Date() : null });
+      try {
+        await withMongoPersistenceRetry(
+          { operation: 'executions.update.failure', executionId: execution.executionId },
+          () => this.executions.update(execution.executionId, { status: timedOut ? JobExecutionStatus.TIMED_OUT : exhausted ? JobExecutionStatus.DEAD_LETTERED : JobExecutionStatus.RETRYING, deadLetter: exhausted, failureCategory: this.failureCategory(error, timedOut), errorCode: timedOut ? 'JOB_TIMEOUT' : this.errorCode(error), errorMessage: message.slice(0, 500), completedAt: exhausted || timedOut ? new Date() : null }),
+          {
+            onRetry: (persistenceError, persistenceAttempt) => this.logger.warn(JSON.stringify({
+              event: 'BACKGROUND_JOB_FAILURE_PERSISTENCE_RETRY',
+              executionId: execution.executionId,
+              originalError: persistenceErrorMessage(error),
+              persistenceError: persistenceErrorMessage(persistenceError),
+              persistenceAttempt,
+              classification: 'DATABASE_TRANSIENT',
+            })),
+          },
+        );
+      } catch (persistenceError) {
+        this.logger.error(JSON.stringify({
+          level: 'CRITICAL',
+          event: 'BACKGROUND_JOB_FAILURE_PERSISTENCE_UNAVAILABLE',
+          executionId: execution.executionId,
+          originalError: persistenceErrorMessage(error),
+          persistenceError: persistenceErrorMessage(persistenceError),
+          persistenceAttempt: 3,
+          classification: isTransientMongoError(persistenceError) ? 'DATABASE_TRANSIENT' : 'DATABASE_PERSISTENCE_ERROR',
+        }));
+      }
       if (nonRetryable) return;
       throw error;
     } finally {
       if (timeout) clearTimeout(timeout);
+      if (heartbeat) clearInterval(heartbeat);
+      if (heartbeatPromise) await heartbeatPromise;
     }
   }
 
   private failureCategory(error: unknown, timedOut: boolean) {
     if (timedOut) return JobFailureCategory.TIMEOUT;
+    if (isTransientMongoError(error)) return JobFailureCategory.TRANSIENT;
     const status = typeof error === 'object' && error && 'getStatus' in error && typeof (error as { getStatus?: unknown }).getStatus === 'function' ? Number((error as { getStatus: () => number }).getStatus()) : 0;
     if (status === 401) return JobFailureCategory.AUTHENTICATION;
     if (status === 403) return JobFailureCategory.AUTHORIZATION;
@@ -86,6 +134,7 @@ export class BackgroundJobWorker extends WorkerHost implements OnModuleInit, OnM
   }
 
   private errorCode(error: unknown) {
+    if (isTransientMongoError(error)) return 'DATABASE_TRANSIENT';
     const message = error instanceof Error ? error.message.toUpperCase() : '';
     if (message.includes('WRITING_STAGE_TIMEOUT')) return 'WRITING_STAGE_TIMEOUT';
     if (message.includes('FINALIZATION_STAGE_TIMEOUT')) return 'FINALIZATION_STAGE_TIMEOUT';
@@ -100,6 +149,15 @@ export class BackgroundJobWorker extends WorkerHost implements OnModuleInit, OnM
     if (message.includes('USER_CANCELLED')) return 'USER_CANCELLED';
     if (message.includes('APPLICATION_SHUTDOWN')) return 'APPLICATION_SHUTDOWN';
     if (message.includes('PROVIDER_RESPONSE_EMPTY')) return 'PROVIDER_RESPONSE_EMPTY';
+    if (message.includes('PROVIDER_GATEWAY_HTML')) return 'PROVIDER_TRANSIENT_FAILURE';
+    if (message.includes('PROVIDER_HTTP_5')) return 'PROVIDER_TRANSIENT_FAILURE';
+    if (message.includes('PROVIDER_PERMANENT_FAILURE')) return 'PROVIDER_PERMANENT_FAILURE';
+    if (message.includes('MALFORMED_PROVIDER_RESPONSE')) return 'MALFORMED_PROVIDER_RESPONSE';
+    if (message.includes('DATABASE_PERSISTENCE_FAILED')) return 'DATABASE_PERSISTENCE_FAILED';
+    if (message.includes('CHAPTER_REVIEW_LOOP_DETECTED')) return 'CHAPTER_REVIEW_LOOP_DETECTED';
+    if (message.includes('CHAPTER_REVIEW_MALFORMED_RESPONSE')) return 'CHAPTER_REVIEW_MALFORMED_RESPONSE';
+    if (message.includes('CHAPTER_QUALITY_THRESHOLD_NOT_MET')) return 'CHAPTER_QUALITY_THRESHOLD_NOT_MET';
+    if (message.includes('CHAPTER_REVIEW_RETRY_LIMIT_EXHAUSTED')) return 'CHAPTER_REVIEW_RETRY_LIMIT_EXHAUSTED';
     if (message.includes('PROVIDER_REQUEST_FAILED')) return 'PROVIDER_REQUEST_FAILED';
     if (message.includes('CONFIGURED')) return 'PROVIDER_NOT_CONFIGURED';
     if (message.includes('AUTHENTICATION')) return 'PROVIDER_AUTHENTICATION_FAILED';

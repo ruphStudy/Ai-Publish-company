@@ -27,7 +27,7 @@ export class BookWritingAiProvider {
     };
   }
 
-  async generateJson(prompt: string, metadata?: { stage?: string; attempt?: number; bookId?: string; generationRequestId?: string; chapterKey?: string }) {
+  async generateJson(prompt: string, metadata?: { stage?: string; attempt?: number; bookId?: string; generationRequestId?: string; chapterKey?: string }): Promise<Record<string, unknown>> {
     const response = await this.openAi.generate({
       prompt,
       model: this.model(metadata?.stage),
@@ -42,7 +42,7 @@ export class BookWritingAiProvider {
       attempt: metadata?.attempt,
     });
     try {
-      const parsed = JSON.parse(response.content) as unknown;
+      const parsed = this.parseJsonObject(response.content);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Provider output must be a JSON object');
       return {
         ...(parsed as Record<string, unknown>),
@@ -50,6 +50,18 @@ export class BookWritingAiProvider {
       };
     } catch (error) {
       throw new ServiceUnavailableException(error instanceof Error ? `Malformed chapter provider output: ${error.message}` : 'Malformed chapter provider output');
+    }
+  }
+
+  private parseJsonObject(content: string): unknown {
+    const trimmed = content.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      const start = trimmed.indexOf('{');
+      const end = trimmed.lastIndexOf('}');
+      if (start < 0 || end <= start) throw new Error('Provider output does not contain a JSON object');
+      return JSON.parse(trimmed.slice(start, end + 1));
     }
   }
 

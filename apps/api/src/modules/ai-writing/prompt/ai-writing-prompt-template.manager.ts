@@ -1,17 +1,20 @@
 import { Injectable } from '@nestjs/common';
+import { PromptRegistryService } from '../../../core/ai/prompt-registry/prompt-registry.service';
 import { aiWritingConfig } from '../config/ai-writing.config';
 
 @Injectable()
 export class AIWritingPromptTemplateManager {
+  constructor(private readonly registry: PromptRegistryService) {}
+
   getVersion(): string {
-    return aiWritingConfig.generation.promptVersion;
+    return this.registry.getPrompt('ai-writing.chapter.instructions', aiWritingConfig.generation.promptVersion).version;
   }
 
   getChapterInstructions(): string {
-    return `Generate complete publication-ready chapter content in Markdown. Maintain the requested writing style, tone, terminology, narrative continuity, and target audience. Include a compelling introduction, smooth transitions, practical examples, useful tips, all requested sections and subsections, and a conclusion. Return Markdown only.`;
+    return this.registry.render('ai-writing.chapter.instructions', {}, aiWritingConfig.generation.promptVersion).prompt;
   }
 
   getSectionInstructions(): string {
-    return `Generate only the requested section in publication-ready Markdown. Preserve the supplied chapter tone, style, terminology, and continuity. Return Markdown only.`;
+    return this.registry.render('ai-writing.section.instructions', {}, aiWritingConfig.generation.promptVersion).prompt;
   }
 }

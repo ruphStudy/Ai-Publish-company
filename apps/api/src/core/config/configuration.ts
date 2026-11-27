@@ -28,7 +28,7 @@ export const configuration = (): AppConfiguration => ({
   nodeEnv: (process.env.NODE_ENV as AppConfiguration['nodeEnv']) ?? 'development',
   logLevel: (process.env.LOG_LEVEL as AppConfiguration['logLevel']) ?? 'info',
   api: {
-    port: Number(process.env.API_PORT ?? 3000),
+    port: Number(process.env.API_PORT ?? 3001),
   },
   jwt: {
     secret: requireProductionSecret('JWT_SECRET', process.env.JWT_SECRET, 'change-me-with-at-least-32-chars'),

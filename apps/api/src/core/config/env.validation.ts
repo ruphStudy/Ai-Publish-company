@@ -8,7 +8,7 @@ export const envValidationSchema = Joi.object({
   LOG_LEVEL: Joi.string()
     .valid('fatal', 'error', 'warn', 'info', 'debug', 'trace')
     .default('info'),
-  API_PORT: Joi.number().port().default(3000),
+  API_PORT: Joi.number().port().default(3001),
 
   // JWT
   JWT_SECRET: Joi.string().min(32).required(),
@@ -47,4 +47,10 @@ export const envValidationSchema = Joi.object({
 
   // Swagger
   SWAGGER_ENABLED: Joi.boolean().truthy('true').falsy('false').default(true),
+  BOOK_GENERATION_MAX_CHAPTERS: Joi.string().allow('').custom((value, helpers) => {
+    if (value === '') return value;
+    return /^\d+$/.test(value) && Number(value) > 0 && Number.isSafeInteger(Number(value))
+      ? value
+      : helpers.error('any.invalid');
+  }, 'positive integer validation').optional(),
 });
